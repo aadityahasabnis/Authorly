@@ -5,6 +5,8 @@
 /**
  * Generate a unique ID
  */
+import { escapeHtmlText, extractTextFromHtml, sanitizeHtml, type SanitizeOptions } from '../serialization/sanitize';
+
 export function generateId(): string {
   return `cb-${Date.now().toString(36)}-${Math.random().toString(36).substring(2, 9)}`;
 }
@@ -144,14 +146,14 @@ export function setSelectionRange(range: Range): void {
 }
 
 /**
- * Save current selection
+ * Save current selection (delegates to Range cloning; see `src/core/selection.ts` for `SelectionState`).
  */
 export function saveSelection(): Range | null {
   return getSelectionRange()?.cloneRange() || null;
 }
 
 /**
- * Restore selection from saved range
+ * Restore selection from saved range.
  */
 export function restoreSelection(range: Range | null): void {
   if (range) {
@@ -165,10 +167,10 @@ export function restoreSelection(range: Range | null): void {
 export function placeCursorAtEnd(element: HTMLElement): void {
   const range = document.createRange();
   const selection = window.getSelection();
-  
+
   range.selectNodeContents(element);
   range.collapse(false);
-  
+
   if (selection) {
     selection.removeAllRanges();
     selection.addRange(range);
@@ -181,10 +183,16 @@ export function placeCursorAtEnd(element: HTMLElement): void {
 export function placeCursorAtStart(element: HTMLElement): void {
   const range = document.createRange();
   const selection = window.getSelection();
-  
-  range.selectNodeContents(element);
+
+  const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT, null);
+  const firstText = walker.nextNode();
+  if (firstText) {
+    range.setStart(firstText, 0);
+  } else {
+    range.setStart(element, 0);
+  }
   range.collapse(true);
-  
+
   if (selection) {
     selection.removeAllRanges();
     selection.addRange(range);
@@ -203,9 +211,10 @@ export function isElementEmpty(element: HTMLElement): boolean {
  * Strip HTML tags and get clean text
  */
 export function stripHtml(html: string): string {
-  const temp = document.createElement('div');
-  temp.innerHTML = html;
-  return temp.textContent || temp.innerText || '';
+  return extractTextFromHtml(html);
+
+
+
 }
 
 /**
@@ -253,9 +262,10 @@ export function resetHeadingIds(): void {
  * Escape HTML special characters
  */
 export function escapeHtml(text: string): string {
-  const div = document.createElement('div');
-  div.textContent = text;
-  return div.innerHTML;
+  return escapeHtmlText(text);
+
+
+
 }
 
 /**
@@ -263,7 +273,7 @@ export function escapeHtml(text: string): string {
  */
 export function parseHtml(html: string): DocumentFragment {
   const template = document.createElement('template');
-  template.innerHTML = html.trim();
+  template.innerHTML = sanitizeHtml(html.trim());
   return template.content;
 }
 
@@ -275,15 +285,12 @@ export function parseHtml(html: string): DocumentFragment {
  * @param element - The element to set content on
  * @param html - The HTML string to set (will be sanitized)
  */
-export function safeSetInnerHTML(element: HTMLElement, html: string): void {
-  // IMPORTANT: This is a basic sanitization. For production use with user-generated
-  // content, integrate a proper HTML sanitization library like DOMPurify
-  
-  // For now, we rely on the sanitize.ts module which is used throughout the codebase
-  // This function serves as a centralized point for innerHTML assignments that can be
-  // enhanced with additional security measures in the future
-  
-  element.innerHTML = html;
+export function safeSetInnerHTML(
+  element: Element,
+  html: string,
+  options?: SanitizeOptions,
+): void {
+  element.innerHTML = html ? sanitizeHtml(html, options) : '';
 }
 
 /**
@@ -295,7 +302,7 @@ export function safeSetInnerHTML(element: HTMLElement, html: string): void {
  */
 export function createElementFromHTML(html: string): HTMLElement | null {
   const template = document.createElement('template');
-  template.innerHTML = html.trim();
+  template.innerHTML = sanitizeHtml(html.trim());
   return template.content.firstElementChild as HTMLElement | null;
 }
 
@@ -419,7 +426,7 @@ export function isTouchDevice(): boolean {
  * Get computed style value
  */
 export function getComputedStyleValue(
-  element: HTMLElement,
+  element: Element,
   property: string
 ): string {
   return window.getComputedStyle(element).getPropertyValue(property);

@@ -1,9 +1,10 @@
 /**
- * Core Types for Content Blocks Editor
+ * Core Types for Authorly Editor
  * Pure HTML output, DOM-first architecture
  */
 
-import type { UploadConfig, UploadResult, UploadProgress } from '../types/upload';
+import type React from 'react';
+import type { UploadConfig, UploadResult, UploadProgress } from '../media/types';
 
 // ============================================
 // Block Types
@@ -45,7 +46,7 @@ export type CalloutType = 'info' | 'warning' | 'error' | 'success' | 'note';
 // Block Definition Interface
 // ============================================
 
-export interface BlockDefinition {
+export interface BlockDefinition<TData extends BlockData = BlockData> {
   /** Unique name for the block */
   name: BlockType;
   /** HTML tag this block renders to */
@@ -62,17 +63,12 @@ export interface BlockDefinition {
   label: string;
   /** Keyboard shortcut */
   shortcut?: string;
-  /** Create the DOM element */
-  // MEDIUM-PRIORITY NOTE (Bug #11, #24): Using 'any' for block handler flexibility
-  // Each block type has different data shapes. Alternative: use generic BlockConfig<T>
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  create: (data?: any) => HTMLElement;
+  /** Create the DOM element (bivariant method signature for typed block definitions) */
+  create(data?: Partial<TData>): HTMLElement;
   /** Get block data from element */
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  getData: (element: HTMLElement) => any;
+  getData(element: HTMLElement): TData;
   /** Update element with new data */
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  update: (element: HTMLElement, data: any) => void;
+  update(element: HTMLElement, data: Partial<TData>): void;
 }
 
 // ============================================
@@ -95,7 +91,7 @@ export interface HeadingData extends BaseBlockData {
   type: 'heading';
   level: HeadingLevel;
   content: string;
-  align?: 'left' | 'center' | 'right';
+  align?: 'left' | 'center' | 'right' | 'justify';
 }
 
 export interface ListData extends BaseBlockData {
@@ -108,6 +104,7 @@ export interface ListItem {
   content: string;
   checked?: boolean;
   children?: ListItem[];
+  childrenListType?: 'bulletList' | 'numberedList' | 'checkList';
 }
 
 export interface QuoteData extends BaseBlockData {
@@ -130,6 +127,7 @@ export interface ImageData extends BaseBlockData {
   width?: number | string;
   height?: number | string;
   align?: 'left' | 'center' | 'right';
+  publicId?: string;
 }
 
 export interface VideoData extends BaseBlockData {
@@ -183,6 +181,30 @@ export interface DateData extends BaseBlockData {
   format?: string;
 }
 
+export interface LinkPreviewMeta {
+  url: string;
+  title?: string;
+  description?: string;
+  image?: string;
+  siteName?: string;
+  favicon?: string;
+  author?: string;
+  publishedTime?: string;
+}
+
+export interface LinkPreviewBlockData extends BaseBlockData {
+  type: 'linkPreview';
+  url: string;
+  preview?: LinkPreviewMeta;
+}
+
+export interface ExcalidrawData extends BaseBlockData {
+  type: 'excalidraw';
+  elements?: readonly unknown[];
+  appState?: Record<string, unknown>;
+  imageDataUrl?: string;
+}
+
 export type BlockData =
   | ParagraphData
   | HeadingData
@@ -195,7 +217,9 @@ export type BlockData =
   | CalloutData
   | AccordionData
   | TableData
-  | DateData;
+  | DateData
+  | LinkPreviewBlockData
+  | ExcalidrawData;
 
 // ============================================
 // Editor Configuration
@@ -226,6 +250,8 @@ export interface EditorConfig {
   readOnly?: boolean;
   /** Custom class mappings */
   classMap?: Partial<Record<BlockType, string>>;
+  /** Optional backend link-preview fetcher */
+  onFetchLinkPreview?: (url: string, signal?: AbortSignal) => Promise<LinkPreviewMeta | null>;
   /** Callbacks */
   onChange?: (html: string) => void;
   onSave?: (html: string) => void;
@@ -245,8 +271,13 @@ export interface HistoryEntry {
   cursorPosition: {
     blockId: string | null;
     offset: number;
+    endOffset?: number;
+    editableIndex?: number;
     isCollapsed: boolean;
   } | null;
+  selectedBlockIds?: string[];
+  operation?: string;
+  timestamp?: number;
 }
 
 export interface EditorState {
@@ -280,6 +311,11 @@ export type CommandName =
   | 'duplicateBlock'
   | 'transformBlock'
   | 'toggleFormat'
+  | 'clearFormat'
+  | 'setTextColor'
+  | 'setHighlight'
+  | 'setFontSize'
+  | 'setFontFamily'
   | 'setAlignment'
   | 'indent'
   | 'outdent'
@@ -287,6 +323,7 @@ export type CommandName =
   | 'redo'
   | 'selectAll'
   | 'insertLink'
+  | 'removeLink'
   | 'insertImage';
 
 export interface Command {
@@ -322,8 +359,7 @@ export interface EditorInstance {
   /** Move a block */
   moveBlock: (block: HTMLElement, direction: 'up' | 'down') => void;
   /** Transform block type */
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  transformBlock: (block: HTMLElement, newType: BlockType, data?: Record<string, any>) => HTMLElement;
+  transformBlock: (block: HTMLElement, newType: BlockType, data?: Partial<BlockData>) => HTMLElement;
   /** Apply inline format */
   toggleFormat: (format: InlineFormat) => void;
   /** Check if format is active */
@@ -413,12 +449,16 @@ export interface AuthorlyEditorProps {
   showToolbar?: boolean;
   /** Toolbar position */
   toolbarPosition?: 'top' | 'bottom' | 'floating';
+  /** Show status bar */
+  showStatusBar?: boolean;
   /** Enable dark mode */
   darkMode?: boolean;
   /** Autofocus on mount */
   autoFocus?: boolean;
   /** Spell check */
   spellCheck?: boolean;
+  /** Optional backend link-preview adapter */
+  onFetchLinkPreview?: (url: string, signal?: AbortSignal) => Promise<LinkPreviewMeta | null>;
   /** Content change callback */
   onChange?: (html: string) => void;
   /** Save callback */
@@ -429,23 +469,16 @@ export interface AuthorlyEditorProps {
   onBlur?: () => void;
   /** Editor ready callback */
   onReady?: (editor: EditorInstance) => void;
-  
-  // ============================================
-  // Upload Configuration (NEW)
-  // ============================================
-  
+
+  // Upload Configuration
   /** Image upload configuration (Cloudinary, S3, or custom) */
   imageUploadConfig?: UploadConfig;
-  
   /** Called when image upload starts */
   onUploadStart?: (filename: string) => void;
-  
   /** Called when image upload succeeds */
   onUploadSuccess?: (result: UploadResult) => void;
-  
   /** Called when image upload fails */
   onUploadError?: (error: Error) => void;
-  
   /** Called to track upload progress */
   onUploadProgress?: (progress: UploadProgress) => void;
 }
@@ -453,18 +486,22 @@ export interface AuthorlyEditorProps {
 /** @deprecated Use AuthorlyEditorProps instead */
 export type ContentBlocksEditorProps = AuthorlyEditorProps;
 
-
 export interface ToolbarProps {
   editor: EditorInstance;
   className?: string;
   position?: 'top' | 'bottom' | 'floating';
   darkMode?: boolean;
+  inlineFormats?: InlineFormat[];
+  enabledBlocks?: BlockType[];
+  readOnly?: boolean;
+  onContentMutate?: (operation?: string) => void;
 }
 
 export interface BlockMenuProps {
   editor: EditorInstance;
   position: Point;
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  onSelect: (type: BlockType, data?: Record<string, any>, inline?: boolean) => void;
+  onSelect: (type: BlockType, data?: Record<string, unknown>, inline?: boolean) => void;
   onClose: () => void;
+  enabledBlocks?: BlockType[];
+  darkMode?: boolean;
 }

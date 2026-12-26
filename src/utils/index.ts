@@ -1,7 +1,57 @@
 /**
- * Utils exports
+ * Utils exports (Explicit Named Exports)
  */
 
-export * from './helpers';
-export * from './opengraph';
-
+export {
+  generateId,
+  deepClone,
+  debounce,
+  throttle,
+  isBlockElement,
+  getBlockFromChild,
+  getTextContent,
+  countWords,
+  countCharacters,
+  isSelectionCollapsed,
+  getSelectionRange,
+  setSelectionRange,
+  saveSelection,
+  restoreSelection,
+  placeCursorAtEnd,
+  placeCursorAtStart,
+  isElementEmpty,
+  stripHtml,
+  slugify,
+  generateHeadingId,
+  resetHeadingIds,
+  escapeHtml,
+  parseHtml,
+  safeSetInnerHTML,
+  createElementFromHTML,
+  serializeElement,
+  getElementIndex,
+  insertAfter,
+  insertBefore,
+  swapElements,
+  matchesKeyCombo,
+  createElement,
+  isMobile,
+  isTouchDevice,
+  getComputedStyleValue,
+  nextFrame,
+  cancelFrame,
+  storage,
+  EventEmitter,
+} from './helpers';
+export {
+  isValidUrl,
+  normalizeUrl,
+  isVideoUrl,
+  fetchLinkPreview,
+  fetchLinkPreviewFromBackend,
+  extractDomain,
+  getFaviconUrl,
+  clearPreviewCache,
+  type LinkPreviewData,
+  type FetchLinkPreviewOptions,
+} from '../media/opengraph';

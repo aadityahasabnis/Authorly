@@ -1,86 +1,60 @@
 /**
- * Block Registry - Manages all block definitions
+ * Block Registry - Manages all block definitions.
+ * Supports isolated per-editor instances via `createBlockRegistry()`
+ * while retaining the default `blockRegistry` singleton for 0.x compatibility.
  */
 
 import type { BlockDefinition, BlockType, BlockData } from './types';
-import { generateId } from '../utils/helpers';
+import { generateId, safeSetInnerHTML } from '../utils/helpers';
 
 class BlockRegistry {
   private blocks: Map<BlockType, BlockDefinition> = new Map();
   private defaultBlock: BlockType = 'paragraph';
 
-  /**
-   * Register a block definition
-   */
   register(definition: BlockDefinition): void {
     this.blocks.set(definition.name, definition);
   }
 
-  /**
-   * Unregister a block
-   */
   unregister(name: BlockType): void {
     this.blocks.delete(name);
   }
 
-  /**
-   * Get a block definition
-   */
   get(name: BlockType): BlockDefinition | undefined {
     return this.blocks.get(name);
   }
 
-  /**
-   * Check if a block is registered
-   */
   has(name: BlockType): boolean {
     return this.blocks.has(name);
   }
 
-  /**
-   * Get all registered blocks
-   */
   getAll(): BlockDefinition[] {
     return Array.from(this.blocks.values());
   }
 
-  /**
-   * Get all block names
-   */
   getNames(): BlockType[] {
     return Array.from(this.blocks.keys());
   }
 
-  /**
-   * Set the default block type
-   */
   setDefaultBlock(name: BlockType): void {
     if (this.has(name)) {
       this.defaultBlock = name;
     }
   }
 
-  /**
-   * Get the default block type
-   */
   getDefaultBlock(): BlockType {
     return this.defaultBlock;
   }
 
-  /**
-   * Create a block element
-   */
   createBlock(type: BlockType, data?: Partial<BlockData>): HTMLElement | null {
     const definition = this.get(type);
     if (!definition) {
-      console.warn(`Block type "${type}" is not registered`);
       return null;
     }
 
     const blockData = {
-      id: generateId(),
-      type,
       ...data,
+      id: data?.id || generateId(),
+      type,
     } as BlockData;
 
     const element = definition.create(blockData);
@@ -90,16 +64,10 @@ class BlockRegistry {
     return element;
   }
 
-  /**
-   * Get block type from element
-   */
   getBlockType(element: HTMLElement): BlockType | null {
     return element.getAttribute('data-block-type') as BlockType | null;
   }
 
-  /**
-   * Get block data from element
-   */
   getBlockData(element: HTMLElement): BlockData | null {
     const type = this.getBlockType(element);
     if (!type) return null;
@@ -110,9 +78,6 @@ class BlockRegistry {
     return definition.getData(element);
   }
 
-  /**
-   * Update a block element
-   */
   updateBlock(element: HTMLElement, data: Partial<BlockData>): void {
     const type = this.getBlockType(element);
     if (!type) return;
@@ -124,30 +89,75 @@ class BlockRegistry {
   }
 
   /**
-   * Transform a block to a different type
+   * Transform a block to a different type by extracting clean structured data
+   * via `currentDefinition.getData(element)` rather than copying raw wrapper HTML.
    */
-  transformBlock(element: HTMLElement, newType: BlockType): HTMLElement | null {
+  transformBlock(
+    element: HTMLElement,
+    newType: BlockType,
+    extraData?: Partial<BlockData>,
+  ): HTMLElement | null {
     const currentType = this.getBlockType(element);
-    if (!currentType || currentType === newType) return element;
+    if (!currentType) return null;
+    if (currentType === newType && !extraData) return element;
 
     const currentDefinition = this.get(currentType);
     const newDefinition = this.get(newType);
-    
     if (!currentDefinition || !newDefinition) return null;
 
-    // Get content from current block
-    const content = element.innerHTML;
+    const currentData = currentDefinition.getData(element) as unknown as Record<string, unknown>;
     const id = element.getAttribute('data-block-id') || generateId();
 
-    // Create new block
-    const newElement = this.createBlock(newType, { id } as Partial<BlockData>);
+    let textContent = '';
+    if (typeof currentData.content === 'string') {
+      textContent = currentData.content;
+    } else if (Array.isArray(currentData.items)) {
+      textContent = currentData.items
+        .map((item: { content?: string }) => item?.content || '')
+        .filter(Boolean)
+        .join(' ');
+    } else if (typeof currentData.title === 'string') {
+      textContent = currentData.title;
+    }
+
+    const createPayload: Record<string, unknown> = {
+      id,
+      type: newType,
+      ...(extraData as Record<string, unknown> | undefined),
+    };
+
+    if (
+      newType === 'bulletList' ||
+      newType === 'numberedList' ||
+      newType === 'checkList'
+    ) {
+      if (!createPayload.items) {
+        createPayload.items = Array.isArray(currentData.items)
+          ? currentData.items
+          : [{ id: generateId(), content: textContent }];
+      }
+    } else if (createPayload.content === undefined && textContent) {
+      createPayload.content = textContent;
+    }
+
+    if (createPayload.align === undefined && currentData.align) {
+      createPayload.align = currentData.align;
+    }
+
+    const newElement = this.createBlock(newType, createPayload as Partial<BlockData>);
     if (!newElement) return null;
 
-    // Transfer content if the new block is editable
-    if (newDefinition.editable) {
-      const editableChild = newElement.querySelector('[contenteditable="true"]') || newElement;
-      if (editableChild instanceof HTMLElement) {
-        editableChild.innerHTML = content;
+    // Fallback transfer only if block did not already populate its editable content
+    if (newDefinition.editable && textContent) {
+      const editableChild =
+        newElement.querySelector('[contenteditable="true"]') ||
+        (newElement.getAttribute('contenteditable') === 'true' ? newElement : null);
+      if (
+        editableChild instanceof HTMLElement &&
+        !editableChild.innerHTML.trim() &&
+        !editableChild.textContent?.trim()
+      ) {
+        safeSetInnerHTML(editableChild, textContent);
       }
     }
 
@@ -155,8 +165,18 @@ class BlockRegistry {
   }
 }
 
-// Singleton instance
+/**
+ * Create an isolated block registry instance (optionally pre-seeded with definitions).
+ */
+export function createBlockRegistry(definitions: BlockDefinition[] = []): BlockRegistry {
+  const registry = new BlockRegistry();
+  for (const def of definitions) {
+    registry.register(def);
+  }
+  return registry;
+}
+
+// Default singleton instance retained for 0.x compatibility
 export const blockRegistry = new BlockRegistry();
 
-// Export class for testing
 export { BlockRegistry };
