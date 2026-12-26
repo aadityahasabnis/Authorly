@@ -68,6 +68,8 @@ import {
   Columns,
   Rows,
   Eraser,
+  Calendar,
+  PenTool,
   type LucideIcon,
 } from 'lucide-react';
 
@@ -87,9 +89,16 @@ export type IconName =
   | 'image'
   | 'video'
   | 'divider'
+  | 'minus'
   | 'callout'
+  | 'alertCircle'
   | 'accordion'
   | 'table'
+  | 'date'
+  | 'calendar'
+  | 'excalidraw'
+  | 'pen-tool'
+  | 'linkPreview'
   | 'bold'
   | 'italic'
   | 'underline'
@@ -158,9 +167,16 @@ export const iconMap: Record<IconName, LucideIcon> = {
   image: Image,
   video: Video,
   divider: Minus,
+  minus: Minus,
   callout: AlertCircle,
+  alertCircle: AlertCircle,
   accordion: ChevronDown,
   table: Table,
+  date: Calendar,
+  calendar: Calendar,
+  excalidraw: PenTool,
+  'pen-tool': PenTool,
+  linkPreview: Link,
   bold: Bold,
   italic: Italic,
   underline: Underline,
@@ -218,12 +234,16 @@ export function getIcon(name: IconName): LucideIcon {
   return iconMap[name] || Type;
 }
 
-// Re-export commonly used icons
+// Re-export commonly used icons and LucideIcon type
+export type { LucideIcon };
 export {
   Type,
   Heading1,
   Heading2,
   Heading3,
+  Heading4,
+  Heading5,
+  Heading6,
   Bold,
   Italic,
   Underline,

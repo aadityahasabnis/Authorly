@@ -1,10 +1,11 @@
 /**
- * Blocks Index - Export all block definitions
+ * Blocks Index - Canonical exports (deduplicated single imports)
  */
 
-// Block definitions
-export { paragraphBlock } from './paragraph';
-export {
+import type { BlockDefinition } from '../core/types';
+import { paragraphBlock } from './text/paragraph';
+import {
+  headingBlock,
   heading1Block,
   heading2Block,
   heading3Block,
@@ -12,31 +13,37 @@ export {
   heading5Block,
   heading6Block,
   createHeading,
-} from './heading';
-export {
+} from './text/heading';
+import { quoteBlock, addCitation, removeCitation } from './text/quote';
+import {
   bulletListBlock,
   numberedListBlock,
   checkListBlock,
+  parseListItems,
   addListItem,
   removeListItem,
   toggleChecklistItem,
   indentListItem,
   outdentListItem,
-} from './list';
-export { quoteBlock, addCitation, removeCitation } from './quote';
-export { codeBlock, setLanguage, getCode, LANGUAGES } from './code';
-export {
-  imageBlock,
-  setImageSrc,
-  setImageAlign,
-  createImageFromFile,
-} from './image';
-export { videoBlock, setVideoSrc, getEmbedUrl } from './video';
-export { dividerBlock, setDividerStyle } from './divider';
-export { calloutBlock, setCalloutType, addCalloutTitle } from './callout';
-export { accordionBlock, toggleAccordion, setAccordionOpen } from './accordion';
-export { dateBlock, formatDate, parseDate, getToday, getTomorrow, getYesterday, setDate } from './date';
-export {
+} from './lists/list';
+import {
+  accordionBlock,
+  toggleAccordion,
+  setAccordionOpen,
+  handleAccordionDelegatedClick,
+  handleAccordionDelegatedKeydown,
+} from './rich/accordion';
+import {
+  codeBlock,
+  setLanguage,
+  getCode,
+  LANGUAGES,
+  normalizeCodeLanguage,
+  handleCodeDelegatedClick,
+  handleCodeDelegatedChange,
+} from './rich/code';
+import { calloutBlock, CALLOUT_ICONS, setCalloutType, addCalloutTitle } from './rich/callout';
+import {
   tableBlock,
   addTableRow,
   addTableColumn,
@@ -45,46 +52,105 @@ export {
   setCellAlignment,
   getFocusedCell,
   getCellPosition,
-} from './table';
-export { linkPreviewBlock } from './linkPreview';
-export { excalidrawBlock } from './excalidraw';
-
-// Import all blocks for registration
-import { paragraphBlock } from './paragraph';
+} from './rich/table';
+import { dividerBlock, setDividerStyle } from './rich/divider';
 import {
+  dateBlock,
+  formatDate,
+  parseDate,
+  getToday,
+  getTomorrow,
+  getYesterday,
+  setDate,
+} from './rich/date';
+import {
+  imageBlock,
+  addImageControls,
+  setImageSrc,
+  setImageAlign,
+  createImageFromFile,
+  cropImage,
+  createCropModal,
+} from './media/image';
+import { videoBlock, setVideoSrc, getEmbedUrl } from './media/video';
+import { linkPreviewBlock } from './media/linkPreview';
+import { excalidrawBlock } from './embeds/excalidraw';
+
+export {
+  paragraphBlock,
+  headingBlock,
   heading1Block,
   heading2Block,
   heading3Block,
   heading4Block,
   heading5Block,
   heading6Block,
-} from './heading';
-import { bulletListBlock, numberedListBlock, checkListBlock } from './list';
-import { quoteBlock } from './quote';
-import { codeBlock } from './code';
-import { imageBlock } from './image';
-import { videoBlock } from './video';
-import { dividerBlock } from './divider';
-import { calloutBlock } from './callout';
-import { accordionBlock } from './accordion';
-import { dateBlock } from './date';
-import { tableBlock } from './table';
-import { linkPreviewBlock } from './linkPreview';
-import { excalidrawBlock } from './excalidraw';
-
-import type { BlockDefinition } from '../core/types';
+  createHeading,
+  bulletListBlock,
+  numberedListBlock,
+  checkListBlock,
+  parseListItems,
+  addListItem,
+  removeListItem,
+  toggleChecklistItem,
+  indentListItem,
+  outdentListItem,
+  quoteBlock,
+  addCitation,
+  removeCitation,
+  codeBlock,
+  setLanguage,
+  getCode,
+  LANGUAGES,
+  normalizeCodeLanguage,
+  handleCodeDelegatedClick,
+  handleCodeDelegatedChange,
+  imageBlock,
+  addImageControls,
+  setImageSrc,
+  setImageAlign,
+  createImageFromFile,
+  cropImage,
+  createCropModal,
+  videoBlock,
+  setVideoSrc,
+  getEmbedUrl,
+  dividerBlock,
+  setDividerStyle,
+  calloutBlock,
+  CALLOUT_ICONS,
+  setCalloutType,
+  addCalloutTitle,
+  accordionBlock,
+  toggleAccordion,
+  setAccordionOpen,
+  handleAccordionDelegatedClick,
+  handleAccordionDelegatedKeydown,
+  dateBlock,
+  formatDate,
+  parseDate,
+  getToday,
+  getTomorrow,
+  getYesterday,
+  setDate,
+  tableBlock,
+  addTableRow,
+  addTableColumn,
+  deleteTableRow,
+  deleteTableColumn,
+  setCellAlignment,
+  getFocusedCell,
+  getCellPosition,
+  linkPreviewBlock,
+  excalidrawBlock,
+};
 
 /**
- * All built-in block definitions
+ * All built-in block definitions (single parameterized `headingBlock` entry).
  */
 export const allBlocks: BlockDefinition[] = [
   paragraphBlock,
-  heading1Block,
-  heading2Block,
-  heading3Block,
-  heading4Block,
-  heading5Block,
-  heading6Block,
+  headingBlock,
   bulletListBlock,
   numberedListBlock,
   checkListBlock,
@@ -99,34 +165,29 @@ export const allBlocks: BlockDefinition[] = [
   tableBlock,
   linkPreviewBlock,
   excalidrawBlock,
-];
+] as BlockDefinition[];
 
 /**
- * Default blocks for minimal editor
+ * Default blocks for minimal editor.
  */
 export const defaultBlocks: BlockDefinition[] = [
   paragraphBlock,
-  heading1Block,
-  heading2Block,
-  heading3Block,
+  headingBlock,
   bulletListBlock,
   numberedListBlock,
   quoteBlock,
   codeBlock,
   imageBlock,
   dividerBlock,
-];
+] as BlockDefinition[];
 
 /**
- * Block map by name
+ * Block map by canonical block name.
  */
 export const blockMap = new Map<string, BlockDefinition>(
-  allBlocks.map(block => [block.name, block])
+  allBlocks.map((block) => [block.name, block]),
 );
 
-/**
- * Get block definition by name
- */
 export function getBlockDefinition(name: string): BlockDefinition | undefined {
   return blockMap.get(name);
 }
