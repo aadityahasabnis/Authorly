@@ -88,7 +88,7 @@ export const StatusBar: React.FC<StatusBarProps> = ({
 }) => {
   return (
     <div
-      className={`cb-status-bar ${className} ${darkMode ? 'cb-dark' : ''}`}
+      className={`cb-status-bar ${className} ${darkMode ? 'cb-dark' : ''}`.trim()}
       role="status"
       aria-label="Editor statistics"
     >
@@ -111,8 +111,8 @@ export const StatusBar: React.FC<StatusBarProps> = ({
       </div>
 
       {/* Character Count */}
-      <div className="cb-status-item" title="Character count">
-        <FileText size={14} className="cb-status-icon" />
+      <div className="cb-status-item cb-status-chars" title="Character count">
+        <FileText size={14} className="cb-status-icon" aria-hidden="true" />
         <span className="cb-status-label">
           {charCount.toLocaleString()} {charCount === 1 ? 'char' : 'chars'}
         </span>

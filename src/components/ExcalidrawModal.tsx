@@ -1,25 +1,60 @@
 /**
- * ExcalidrawModal Component - Full-screen modal for Excalidraw drawing
+ * ExcalidrawModal Component - Lazy-loaded full-screen modal for Excalidraw drawing.
+ * `@excalidraw/excalidraw` is an optional peer dependency and is only imported when
+ * the modal is opened, keeping the core JS and CSS bundles lightweight.
  */
 
-import React, { useState, useCallback, useEffect } from 'react';
+import React, { useState, useCallback, useEffect, useRef, useId } from 'react';
 import { createPortal } from 'react-dom';
-import { Excalidraw, exportToBlob } from '@excalidraw/excalidraw';
-import '@excalidraw/excalidraw/index.css';
 import { X, Check } from 'lucide-react';
 
-// Type declarations for Excalidraw - using any for now to avoid import path issues
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-type ExcalidrawElement = any;
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-type AppState = any;
+export type ExcalidrawElementRecord = Record<string, unknown>;
+export type ExcalidrawAppState = Record<string, unknown>;
 
-interface ExcalidrawModalProps {
+interface ExcalidrawAPI {
+  getSceneElements: () => readonly ExcalidrawElementRecord[];
+  getAppState: () => ExcalidrawAppState;
+  getFiles: () => Record<string, unknown>;
+}
+
+interface ExcalidrawModule {
+  Excalidraw: React.ComponentType<{
+    excalidrawAPI?: (api: ExcalidrawAPI) => void;
+    initialData?: {
+      elements?: readonly ExcalidrawElementRecord[];
+      appState?: Partial<ExcalidrawAppState>;
+    };
+    theme?: 'dark' | 'light';
+  }>;
+  exportToBlob: (opts: {
+    elements: readonly ExcalidrawElementRecord[];
+    appState: Record<string, unknown>;
+    files: Record<string, unknown>;
+    getDimensions?: () => { width: number; height: number };
+  }) => Promise<Blob>;
+}
+
+const MAX_ELEMENTS_BYTES = 1_000_000;
+const MAX_APP_STATE_BYTES = 500_000;
+const MAX_DATA_URL_BYTES = 1_500_000;
+
+function byteLength(str: string): number {
+  if (typeof TextEncoder !== 'undefined') {
+    return new TextEncoder().encode(str).byteLength;
+  }
+  return str.length;
+}
+
+export interface ExcalidrawModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onSave: (imageDataUrl: string, elements: readonly ExcalidrawElement[], appState: Partial<AppState>) => void;
-  initialElements?: readonly ExcalidrawElement[];
-  initialAppState?: Partial<AppState>;
+  onSave: (
+    imageDataUrl: string,
+    elements: readonly ExcalidrawElementRecord[],
+    appState: Partial<ExcalidrawAppState>
+  ) => void;
+  initialElements?: readonly ExcalidrawElementRecord[];
+  initialAppState?: Partial<ExcalidrawAppState>;
   darkMode?: boolean;
 }
 
@@ -31,52 +66,154 @@ export const ExcalidrawModal: React.FC<ExcalidrawModalProps> = ({
   initialAppState = {},
   darkMode = false,
 }) => {
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const [excalidrawAPI, setExcalidrawAPI] = useState<any>(null);
+  const apiRef = useRef<ExcalidrawAPI | null>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
+  const isSavingRef = useRef(false);
+  const isOpenRef = useRef(isOpen);
+  const activeReaderRef = useRef<FileReader | null>(null);
+  const titleId = useId();
+
+  const [excalidrawMod, setExcalidrawMod] = useState<ExcalidrawModule | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
 
-  // MEMORY LEAK FIX (Bug #3): Cleanup Excalidraw API on unmount
   useEffect(() => {
-    return () => {
-      if (excalidrawAPI) {
-        // Clean up API reference
-        setExcalidrawAPI(null);
+    isSavingRef.current = isSaving;
+  }, [isSaving]);
+
+  useEffect(() => {
+    isOpenRef.current = isOpen;
+  }, [isOpen]);
+
+  // Dynamically load optional peer `@excalidraw/excalidraw` (+ CSS) only when modal opens
+  useEffect(() => {
+    if (!isOpen || excalidrawMod) return;
+    let cancelled = false;
+    setLoadError(null);
+
+    const load = async () => {
+      try {
+        const mod = (await import('@excalidraw/excalidraw')) as unknown as ExcalidrawModule;
+        try {
+          await import('@excalidraw/excalidraw/index.css');
+        } catch {
+          // Consumer may already include Excalidraw CSS globally
+        }
+        if (!cancelled) {
+          setExcalidrawMod(mod);
+        }
+      } catch {
+        if (!cancelled) {
+          setLoadError(
+            'Excalidraw is not installed. Install optional peer dependency "@excalidraw/excalidraw" to enable drawing blocks.'
+          );
+        }
       }
     };
-  }, [excalidrawAPI]);
 
-  // Sanitize appState to remove problematic fields that cause errors when re-loading
-  const sanitizedAppState = {
+    void load();
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, excalidrawMod]);
+
+  // Focus management, Escape close, and body scroll lock
+  useEffect(() => {
+    if (!isOpen) return;
+    previousFocusRef.current = document.activeElement as HTMLElement | null;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+
+    const frame = requestAnimationFrame(() => {
+      dialogRef.current?.focus();
+    });
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !isSavingRef.current) {
+        e.preventDefault();
+        onClose();
+        return;
+      }
+      if (e.key === 'Tab' && dialogRef.current) {
+        const focusable = dialogRef.current.querySelectorAll<HTMLElement>(
+          'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+        );
+        if (focusable.length === 0) return;
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
+    };
+
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      cancelAnimationFrame(frame);
+      document.removeEventListener('keydown', handleKeyDown);
+      document.body.style.overflow = prevOverflow;
+      if (activeReaderRef.current) {
+        activeReaderRef.current.abort();
+        activeReaderRef.current = null;
+      }
+      apiRef.current = null;
+      previousFocusRef.current?.focus();
+    };
+  }, [isOpen, onClose]);
+
+  const sanitizedAppState: Partial<ExcalidrawAppState> = {
     ...initialAppState,
-    // Remove fields that Excalidraw doesn't expect or that cause issues
     collaborators: undefined,
     selectedElementIds: undefined,
     hoveredElementIds: undefined,
-    // Keep viewport settings
-    viewBackgroundColor: initialAppState.viewBackgroundColor || '#ffffff',
-    theme: (darkMode ? 'dark' : 'light') as 'dark' | 'light',
+    viewBackgroundColor:
+      typeof initialAppState.viewBackgroundColor === 'string' && initialAppState.viewBackgroundColor
+        ? initialAppState.viewBackgroundColor
+        : darkMode
+          ? '#1e1e1e'
+          : '#ffffff',
+    theme: darkMode ? 'dark' : 'light',
   };
 
   const handleSave = useCallback(async () => {
-    if (!excalidrawAPI) return;
+    const api = apiRef.current;
+    if (!api || !excalidrawMod) return;
 
+    setSaveError(null);
     setIsSaving(true);
     try {
-      const elements = excalidrawAPI.getSceneElements();
-      const appState = excalidrawAPI.getAppState();
-      const files = excalidrawAPI.getFiles();
+      const elements = api.getSceneElements();
+      const appState = api.getAppState();
+      const files = api.getFiles();
 
-      // IMPROVED (Bug #2): Validate data size before export
-      const elementsStr = JSON.stringify(elements);
-      if (elementsStr.length > 1_000_000) {
-        console.error('Excalidraw drawing is too large (>1MB). Consider simplifying your drawing.');
-        alert('Drawing is too large to save. Please simplify your drawing and try again.');
+      const elementsBytes = byteLength(JSON.stringify(elements));
+      if (elementsBytes > MAX_ELEMENTS_BYTES) {
+        setSaveError('Drawing elements exceed the 1 MB limit. Please simplify your drawing.');
         setIsSaving(false);
         return;
       }
 
-      // Export to blob
-      const blob = await exportToBlob({
+      const appStateBytes = byteLength(JSON.stringify(appState));
+      if (appStateBytes > MAX_APP_STATE_BYTES) {
+        setSaveError('Drawing state exceeds the 500 KB limit. Please simplify your drawing.');
+        setIsSaving(false);
+        return;
+      }
+
+      const filesBytes = byteLength(JSON.stringify(files || {}));
+      if (filesBytes > MAX_DATA_URL_BYTES) {
+        setSaveError('Embedded files in this drawing exceed the 1.5 MB limit.');
+        setIsSaving(false);
+        return;
+      }
+
+      const blob = await excalidrawMod.exportToBlob({
         elements,
         appState: {
           ...appState,
@@ -87,132 +224,103 @@ export const ExcalidrawModal: React.FC<ExcalidrawModalProps> = ({
         getDimensions: () => ({ width: 1200, height: 800 }),
       });
 
-      // Convert blob to data URL
+      if (!isOpenRef.current) return;
+
       const reader = new FileReader();
+      activeReaderRef.current = reader;
       reader.onloadend = () => {
-        const dataUrl = reader.result as string;
+        activeReaderRef.current = null;
+        if (!isOpenRef.current) return;
+        const dataUrl = String(reader.result || '');
+        if (byteLength(dataUrl) > MAX_DATA_URL_BYTES) {
+          setSaveError('Exported preview image exceeds the 1.5 MB limit.');
+          setIsSaving(false);
+          return;
+        }
+        setIsSaving(false);
         onSave(dataUrl, elements, appState);
-        onClose();
       };
       reader.onerror = () => {
-        console.error('Failed to read exported image');
-        alert('Failed to save drawing. Please try again.');
+        activeReaderRef.current = null;
+        if (!isOpenRef.current) return;
+        setSaveError('Failed to read exported image. Please try again.');
         setIsSaving(false);
       };
+      reader.onabort = () => {
+        activeReaderRef.current = null;
+      };
       reader.readAsDataURL(blob);
-    } catch (error) {
-      console.error('Failed to export Excalidraw:', error);
-      alert('Failed to save drawing. Please try again.');
+    } catch {
+      if (!isOpenRef.current) return;
+      setSaveError('Failed to export drawing. Please try again.');
       setIsSaving(false);
     }
-  }, [excalidrawAPI, onSave, onClose, darkMode]);
+  }, [excalidrawMod, onSave, darkMode]);
 
-  if (!isOpen) return null;
+  if (!isOpen || typeof document === 'undefined') return null;
+
+  const ExcalidrawComponent = excalidrawMod?.Excalidraw;
 
   return createPortal(
     <div
-      className={`cb-excalidraw-modal ${darkMode ? 'cb-dark' : ''}`}
-      style={{
-        position: 'fixed',
-        top: 0,
-        left: 0,
-        right: 0,
-        bottom: 0,
-        zIndex: 100000,
-        backgroundColor: darkMode ? '#1f2937' : '#ffffff',
-        display: 'flex',
-        flexDirection: 'column',
-      }}
+      ref={dialogRef}
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby={titleId}
+      tabIndex={-1}
+      className={`cb-excalidraw-modal ${darkMode ? 'cb-dark' : ''}`.trim()}
     >
-      {/* Header */}
-      <div
-        className="cb-excalidraw-modal-header"
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          padding: '1rem 1.5rem',
-          borderBottom: `1px solid ${darkMode ? '#374151' : '#e5e7eb'}`,
-          backgroundColor: darkMode ? '#111827' : '#f9fafb',
-        }}
-      >
-        <h2
-          style={{
-            margin: 0,
-            fontSize: '1.125rem',
-            fontWeight: 600,
-            color: darkMode ? '#f9fafb' : '#111827',
-          }}
-        >
+      <div className="cb-excalidraw-modal-header">
+        <h2 id={titleId} className="cb-excalidraw-modal-title">
           Excalidraw Drawing
         </h2>
-        <div style={{ display: 'flex', gap: '0.5rem' }}>
+        <div className="cb-excalidraw-modal-actions">
           <button
+            type="button"
             className="cb-excalidraw-modal-btn cb-excalidraw-modal-btn-primary"
             onClick={handleSave}
-            disabled={isSaving}
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '0.5rem',
-              padding: '0.5rem 1rem',
-              fontSize: '0.875rem',
-              fontWeight: 500,
-              color: '#ffffff',
-              backgroundColor: '#3b82f6',
-              border: 'none',
-              borderRadius: '0.375rem',
-              cursor: isSaving ? 'not-allowed' : 'pointer',
-              opacity: isSaving ? 0.6 : 1,
-            }}
+            disabled={isSaving || !excalidrawMod}
           >
-            <Check size={16} />
+            <Check size={16} aria-hidden="true" />
             {isSaving ? 'Saving...' : 'Save'}
           </button>
           <button
+            type="button"
             className="cb-excalidraw-modal-btn"
             onClick={onClose}
             disabled={isSaving}
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '0.5rem',
-              padding: '0.5rem 1rem',
-              fontSize: '0.875rem',
-              fontWeight: 500,
-              color: darkMode ? '#f9fafb' : '#374151',
-              backgroundColor: darkMode ? '#374151' : '#ffffff',
-              border: `1px solid ${darkMode ? '#4b5563' : '#d1d5db'}`,
-              borderRadius: '0.375rem',
-              cursor: isSaving ? 'not-allowed' : 'pointer',
-              opacity: isSaving ? 0.6 : 1,
-            }}
           >
-            <X size={16} />
+            <X size={16} aria-hidden="true" />
             Cancel
           </button>
         </div>
       </div>
 
-      {/* Excalidraw Canvas */}
-      <div
-        className="cb-excalidraw-modal-canvas"
-        style={{
-          flex: 1,
-          overflow: 'hidden',
-          position: 'relative',
-          width: '100%',
-          height: '100%',
-        }}
-      >
-        <Excalidraw
-          excalidrawAPI={(api) => setExcalidrawAPI(api)}
-          initialData={{
-            elements: initialElements,
-            appState: sanitizedAppState,
-          }}
-          theme={darkMode ? 'dark' : 'light'}
-        />
+      {saveError && (
+        <div className="cb-excalidraw-modal-error" role="alert">
+          {saveError}
+        </div>
+      )}
+
+      <div className="cb-excalidraw-modal-canvas">
+        {loadError ? (
+          <div className="cb-excalidraw-modal-fallback" role="alert">
+            {loadError}
+          </div>
+        ) : ExcalidrawComponent ? (
+          <ExcalidrawComponent
+            excalidrawAPI={(api) => {
+              apiRef.current = api;
+            }}
+            initialData={{
+              elements: initialElements,
+              appState: sanitizedAppState,
+            }}
+            theme={darkMode ? 'dark' : 'light'}
+          />
+        ) : (
+          <div className="cb-excalidraw-modal-fallback">Loading drawing canvas...</div>
+        )}
       </div>
     </div>,
     document.body

@@ -1,7 +1,7 @@
 /**
  * Authorly — Rich Text Editor for Blogs & Publishing
- * A rich text editor for authors, blogs, and documentation with clean, publish-ready output.
- * 
+ * Explicit public API surface (zero wildcard leaks, zero internal helper exports).
+ *
  * @packageDocumentation
  */
 
@@ -10,37 +10,78 @@ import './styles/editor.css';
 import './styles/renderer.css';
 
 // Main components
-export { 
+export {
   AuthorlyEditor,
   ContentBlocksEditor, // @deprecated - Use AuthorlyEditor instead
-  type EditorRef, 
-  type GetHTMLOptions 
+  type EditorRef,
+  type GetHTMLOptions,
 } from './components/Editor';
-export { 
+export {
   AuthorlyRenderer,
   ContentBlocksRenderer, // @deprecated - Use AuthorlyRenderer instead
+  processHtml,
   type AuthorlyRendererProps,
   type ContentBlocksRendererProps, // @deprecated - Use AuthorlyRendererProps instead
-  processHtml,
   type ProcessHtmlOptions,
-} from './components/Renderer';
-export { 
+} from './renderer/AuthorlyRenderer';
+export {
   AuthorlyTOC,
   TableOfContents, // @deprecated - Use AuthorlyTOC instead
-  parseHeadings, 
-  type TocItem, 
+  parseHeadings,
+  type TocItem,
   type AuthorlyTOCProps,
   type TableOfContentsProps, // @deprecated - Use AuthorlyTOCProps instead
-} from './components/TableOfContents';
+} from './renderer/AuthorlyTOC';
 export { Toolbar } from './components/Toolbar';
+export { SelectionToolbar, type SelectionToolbarProps } from './components/SelectionToolbar';
 export { BlockMenu } from './components/BlockMenu';
-export { BlockWrapper } from './components/BlockWrapper';
+export { BlockWrapper } from './components/BlockWrapper'; // @deprecated - Removed in 0.2.0
 export { StatusBar, calculateReadingTime, type StatusBarProps } from './components/StatusBar';
 export { MetadataPanel, type EditorMetadata, type MetadataPanelProps } from './components/MetadataPanel';
 
-// Core
-export { blockRegistry, BlockRegistry } from './core/block-registry';
-export * from './core/types';
+// Core types, registry, selection & commands
+export { blockRegistry, createBlockRegistry, BlockRegistry } from './core/block-registry';
+export type {
+  BlockType,
+  HeadingLevel,
+  InlineFormat,
+  CalloutType,
+  BlockDefinition,
+  BaseBlockData,
+  ParagraphData,
+  HeadingData,
+  ListData,
+  ListItem,
+  QuoteData,
+  CodeData,
+  ImageData,
+  VideoData,
+  DividerData,
+  CalloutData,
+  AccordionData,
+  TableData,
+  TableRow,
+  TableCell,
+  DateData,
+  LinkPreviewMeta,
+  LinkPreviewBlockData,
+  ExcalidrawData,
+  BlockData,
+  EditorConfig,
+  HistoryEntry,
+  EditorState,
+  CommandName,
+  Command,
+  EditorInstance,
+  EditorEvents,
+  Point,
+  Rect,
+  DragState,
+  AuthorlyEditorProps,
+  ContentBlocksEditorProps,
+  ToolbarProps,
+  BlockMenuProps,
+} from './core/types';
 export {
   getSelectionState,
   saveSelection as saveSelectionState,
@@ -63,27 +104,198 @@ export {
   findElementsInSelection,
   type SelectionState,
 } from './core/selection';
-export * from './core/commands';
+export {
+  isFormatActive,
+  toggleFormat,
+  toggleBold,
+  toggleItalic,
+  toggleUnderline,
+  toggleStrikethrough,
+  toggleInlineCode,
+  insertLink,
+  removeLink,
+  setTextColor,
+  setHighlightColor,
+  setFontFamily,
+  setFontSize,
+  setAlignment,
+  clearFormatting,
+  insertBlock,
+  deleteBlock,
+  moveBlockUp,
+  moveBlockDown,
+  duplicateBlock,
+  transformBlock,
+  mergeBlocks,
+  splitBlock,
+  indentBlock,
+  outdentBlock,
+  createCommandExecutor,
+} from './core/commands';
 
 // Blocks
-export * from './blocks';
+export {
+  paragraphBlock,
+  headingBlock,
+  heading1Block,
+  heading2Block,
+  heading3Block,
+  heading4Block,
+  heading5Block,
+  heading6Block,
+  createHeading,
+  bulletListBlock,
+  numberedListBlock,
+  checkListBlock,
+  addListItem,
+  removeListItem,
+  toggleChecklistItem,
+  indentListItem,
+  outdentListItem,
+  quoteBlock,
+  addCitation,
+  removeCitation,
+  codeBlock,
+  setLanguage,
+  getCode,
+  LANGUAGES,
+  imageBlock,
+  setImageSrc,
+  setImageAlign,
+  createImageFromFile,
+  videoBlock,
+  setVideoSrc,
+  getEmbedUrl,
+  dividerBlock,
+  setDividerStyle,
+  calloutBlock,
+  setCalloutType,
+  addCalloutTitle,
+  accordionBlock,
+  toggleAccordion,
+  setAccordionOpen,
+  dateBlock,
+  formatDate,
+  parseDate,
+  getToday,
+  getTomorrow,
+  getYesterday,
+  setDate,
+  tableBlock,
+  addTableRow,
+  addTableColumn,
+  deleteTableRow,
+  deleteTableColumn,
+  setCellAlignment,
+  getFocusedCell,
+  getCellPosition,
+  linkPreviewBlock,
+  excalidrawBlock,
+  allBlocks,
+  defaultBlocks,
+  blockMap,
+  getBlockDefinition,
+} from './blocks';
 
-// Utilities
-export * from './utils/helpers';
-export * from './utils/uploadConfigHelpers';
+// Utilities & OpenGraph
+export {
+  generateId,
+  deepClone,
+  debounce,
+  throttle,
+  isBlockElement,
+  getBlockFromChild,
+  getTextContent,
+  countWords,
+  countCharacters,
+  isSelectionCollapsed,
+  getSelectionRange,
+  setSelectionRange,
+  saveSelection,
+  restoreSelection,
+  placeCursorAtEnd,
+  placeCursorAtStart,
+  isElementEmpty,
+  stripHtml,
+  slugify,
+  generateHeadingId,
+  resetHeadingIds,
+  escapeHtml,
+  parseHtml,
+  safeSetInnerHTML,
+  createElementFromHTML,
+  serializeElement,
+  getElementIndex,
+  insertAfter,
+  insertBefore,
+  swapElements,
+  matchesKeyCombo,
+  createElement,
+  isMobile,
+  isTouchDevice,
+  getComputedStyleValue,
+  nextFrame,
+  cancelFrame,
+  storage,
+  EventEmitter,
+} from './utils/helpers';
+export {
+  isValidUrl,
+  normalizeUrl,
+  isVideoUrl,
+  fetchLinkPreview,
+  fetchLinkPreviewFromBackend,
+  extractDomain,
+  getFaviconUrl,
+  clearPreviewCache,
+  type LinkPreviewData,
+  type FetchLinkPreviewOptions,
+} from './media/opengraph';
 
-// Upload services
-export { ImageUploadService } from './services/uploadService';
-export { uploadToCloudinary, optimizeCloudinaryUrl, generateCloudinarySrcset } from './services/cloudinaryUpload';
-export { uploadToS3, generateS3Url, generateCloudFrontUrl } from './services/s3Upload';
-export * from './types/upload';
+// Media / Upload services & config helpers (no internal warning helpers exported!)
+export {
+  createCloudinaryConfig,
+  createS3Config,
+  createCustomUploadConfig,
+  validateCloudinaryEnv,
+  validateS3Env,
+} from './media/config-helpers';
+export { ImageUploadService, isUploadConfigValid } from './media/upload-service';
+export { uploadToCloudinary, optimizeCloudinaryUrl, generateCloudinarySrcset } from './media/adapters/cloudinary';
+export { uploadToS3, generateS3Url, generateCloudFrontUrl } from './media/adapters/s3-presigned';
+export {
+  UploadError,
+  type UploadResult,
+  type UploadProgress,
+  type CloudinaryConfig,
+  type S3Config,
+  type CustomUploadFunction,
+  type UploadConfig,
+} from './media/types';
 
-// Paste handling & Sanitization
-// SECURITY NOTE: All external HTML content should be sanitized via these functions
-export { sanitizeHtml, sanitizePaste, convertPlainTextToHtml, normalizeHtml } from './paste/sanitize';
+// Serialization & Sanitization
+// SECURITY NOTE: All external HTML content MUST be sanitized via these functions
+export {
+  sanitizeHtml,
+  sanitizePaste,
+  convertPlainTextToHtml,
+  normalizeHtml,
+  sanitizeUrl,
+  isSafeUrl,
+  getSafeEmbedUrl,
+  escapeHtmlText,
+  type SanitizeOptions,
+  type UrlContext,
+} from './serialization/sanitize';
 
 // Drag & drop
-export { initDragDrop, createDragHandle, isDragDropSupported } from './drag/drag-handle';
+export {
+  initDragDrop,
+  createDragHandle,
+  isDragDropSupported,
+  type DragHandleState,
+  type DragDropOptions,
+} from './drag/drag-handle';
 
 // Icons (re-export from lucide-react)
 export { iconMap, getIcon, type IconName } from './icons';

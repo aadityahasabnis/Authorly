@@ -11,6 +11,8 @@ import React, {
   useImperativeHandle,
   forwardRef,
   useMemo,
+  Suspense,
+  lazy,
 } from 'react';
 import type {
   AuthorlyEditorProps,
@@ -19,51 +21,70 @@ import type {
   BlockData,
   EditorState,
   InlineFormat,
+  Command,
+  CommandName,
 } from '../core/types';
 import { blockRegistry } from '../core/block-registry';
 import { allBlocks } from '../blocks';
-import { sanitizePaste, convertPlainTextToHtml } from '../paste/sanitize';
+import {
+  isFormatActive as isDomFormatActive,
+  toggleFormat as toggleDomFormat,
+  toggleBold as toggleDomBold,
+  toggleItalic as toggleDomItalic,
+  toggleUnderline as toggleDomUnderline,
+  insertLink as insertDomLink,
+  duplicateBlock as duplicateDomBlock,
+} from '../core/commands';
+import { createInlineDateElement } from '../inline/tokens';
+import {
+  sanitizeHtml,
+  sanitizePaste,
+  convertPlainTextToHtml,
+  sanitizeUrl,
+  escapeHtmlText,
+} from '../serialization/sanitize';
 import { initDragDrop } from '../drag/drag-handle';
 import {
   isCursorAtStart,
   isCursorAtEnd,
   moveCursorToEnd,
   moveCursorToStart,
+  captureCursorPosition as captureDomCursorPosition,
+  restoreCursorPosition as restoreDomCursorPosition,
+  type CursorPosition,
 } from '../core/selection';
 import {
   generateId,
   debounce,
   countWords,
   countCharacters,
+  safeSetInnerHTML,
 } from '../utils/helpers';
 import { Toolbar } from './Toolbar';
 import { SelectionToolbar } from './SelectionToolbar';
 import { BlockMenu } from './BlockMenu';
 import { StatusBar, calculateReadingTime } from './StatusBar';
-import { ExcalidrawModal } from './ExcalidrawModal';
+const LazyExcalidrawModal = lazy(() =>
+  import('./ExcalidrawModal').then((m) => ({ default: m.ExcalidrawModal }))
+);
 
 // Type declarations for Excalidraw - using any for now to avoid import path issues
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type ExcalidrawElement = any;
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type AppState = any;
-import { addTableRow, addTableColumn, deleteTableRow, deleteTableColumn, getFocusedCell, getCellPosition } from '../blocks/table';
-import { setImageSrc, createImageFromFile, setImageAlign, createCropModal } from '../blocks/image';
-import { setVideoSrc } from '../blocks/video';
-import { setCalloutType } from '../blocks/callout';
-import { ImageUploadService } from '../services/uploadService';
-import { optimizeCloudinaryUrl, generateCloudinarySrcset } from '../services/cloudinaryUpload';
+import { addTableRow, addTableColumn, deleteTableRow, deleteTableColumn, getFocusedCell, getCellPosition } from '../blocks/rich/table';
+import { addImageControls as addBlockImageControls, setImageSrc, createImageFromFile, setImageAlign, createCropModal } from '../blocks/media/image';
+import { setVideoSrc } from '../blocks/media/video';
+import { setCalloutType } from '../blocks/rich/callout';
+import { handleAccordionDelegatedClick, handleAccordionDelegatedKeydown } from '../blocks/rich/accordion';
+import { handleCodeDelegatedClick, handleCodeDelegatedChange } from '../blocks/rich/code';
+import { ImageUploadService } from '../media/upload-service';
+import { detectBlockType, extractBlockData } from '../serialization/html-parser';
+import { serializeEditorHTML, type GetHTMLOptions } from '../serialization/html-serializer';
+import { applyHashtagStyling } from '../inline/hashtag';
 
-export interface GetHTMLOptions {
-  /** Remove editor UI elements like controls (default: true) */
-  stripEditorUI?: boolean;
-  /** Remove data-block-id attributes (default: true) */
-  stripDataAttributes?: boolean;
-  /** Add Cloudinary optimization params (default: true) */
-  optimizeImages?: boolean;
-  /** Generate responsive srcset for Cloudinary images (default: true) */
-  addResponsiveImages?: boolean;
-}
+export type { GetHTMLOptions };
 
 export interface EditorRef {
   getHTML: (options?: GetHTMLOptions) => string;
@@ -81,7 +102,8 @@ const AuthorlyEditorInner: React.ForwardRefRenderFunction<
 > = (props, ref) => {
   const {
     initialContent = '',
-    blocks: _enabledBlocks, // Reserved for future filtering
+    blocks: enabledBlocks,
+    inlineFormats,
     placeholder = 'Type "/" for commands...',
     readOnly = false,
     classPrefix = 'cb',
@@ -89,6 +111,7 @@ const AuthorlyEditorInner: React.ForwardRefRenderFunction<
     style,
     showToolbar = true,
     toolbarPosition = 'top',
+    showStatusBar = true,
     darkMode = false,
     autoFocus = false,
     spellCheck = true,
@@ -107,7 +130,13 @@ const AuthorlyEditorInner: React.ForwardRefRenderFunction<
   const containerRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const initialContentLoadedRef = useRef(false); // Track if initial content was loaded
-  const saveToHistoryImmediateRef = useRef<(() => void) | null>(null); // Ref for history save function
+  const saveToHistoryImmediateRef = useRef<((op?: string) => void) | null>(null);
+  const propsRef = useRef(props);
+  propsRef.current = props;
+  const customCommandsRef = useRef<Map<CommandName, Command>>(new Map());
+  const readyFiredRef = useRef(false);
+  const destroyCleanupRef = useRef<Array<() => void>>([]);
+  const [lastSaved, setLastSaved] = useState<Date | undefined>(undefined);
 
   // Enhanced history with cursor position tracking and operation descriptions
   interface HistoryEntry {
@@ -261,22 +290,22 @@ const AuthorlyEditorInner: React.ForwardRefRenderFunction<
       // Determine upload service
       let serviceName = 'Base64 (Local)';
       let serviceColor = '#f59e0b'; // Amber/warning color
-      let serviceIcon = '💾';
+      let serviceIcon = '[Local]';
       
       if (uploadService) {
         const config = imageUploadConfig;
         if (config?.provider === 'cloudinary') {
           serviceName = 'Cloudinary';
           serviceColor = '#3448c5'; // Cloudinary blue
-          serviceIcon = '☁️';
+          serviceIcon = '[CDN]';
         } else if (config?.provider === 's3') {
           serviceName = 'AWS S3';
           serviceColor = '#ff9900'; // AWS orange
-          serviceIcon = '🗄️';
+          serviceIcon = '[S3]';
         } else if (config?.provider === 'custom') {
           serviceName = 'Custom Upload';
           serviceColor = '#10b981'; // Green
-          serviceIcon = '🔧';
+          serviceIcon = '[Custom]';
         }
       }
       
@@ -297,7 +326,11 @@ const AuthorlyEditorInner: React.ForwardRefRenderFunction<
         font-weight: 600;
         vertical-align: middle;
       `;
-      badge.innerHTML = `<span style="font-size: 12px;">${serviceIcon}</span> ${serviceName}`;
+      const iconSpan = document.createElement('span');
+      iconSpan.style.fontSize = '12px';
+      iconSpan.textContent = serviceIcon;
+      badge.appendChild(iconSpan);
+      badge.appendChild(document.createTextNode(` ${serviceName}`));
       
       // Append badge to hint
       hint.appendChild(badge);
@@ -318,13 +351,13 @@ const AuthorlyEditorInner: React.ForwardRefRenderFunction<
     const controls = document.createElement('div');
     controls.className = 'cb-block-controls';
     controls.innerHTML = `
-      <button type="button" class="cb-block-btn cb-block-add" data-action="add" title="Add block below">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+      <button type="button" class="cb-block-btn cb-block-add" data-action="add" title="Add block below" aria-label="Add block below">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
           <path d="M12 5v14M5 12h14"/>
         </svg>
       </button>
-      <button type="button" class="cb-block-btn cb-block-drag" data-drag-handle title="Drag to reorder">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
+      <button type="button" class="cb-block-btn cb-block-drag" data-drag-handle title="Drag to reorder" aria-label="Drag to reorder">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
           <circle cx="9" cy="5" r="1.5"/><circle cx="15" cy="5" r="1.5"/>
           <circle cx="9" cy="12" r="1.5"/><circle cx="15" cy="12" r="1.5"/>
           <circle cx="9" cy="19" r="1.5"/><circle cx="15" cy="19" r="1.5"/>
@@ -336,18 +369,18 @@ const AuthorlyEditorInner: React.ForwardRefRenderFunction<
     const actions = document.createElement('div');
     actions.className = 'cb-block-actions';
     actions.innerHTML = `
-      <button type="button" class="cb-block-btn" data-action="moveup" title="Move up">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+      <button type="button" class="cb-block-btn" data-action="moveup" title="Move up" aria-label="Move block up">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
           <path d="m18 15-6-6-6 6"/>
         </svg>
       </button>
-      <button type="button" class="cb-block-btn" data-action="movedown" title="Move down">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+      <button type="button" class="cb-block-btn" data-action="movedown" title="Move down" aria-label="Move block down">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
           <path d="m6 9 6 6 6-6"/>
         </svg>
       </button>
-      <button type="button" class="cb-block-btn cb-block-delete" data-action="delete" title="Delete block">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+      <button type="button" class="cb-block-btn cb-block-delete" data-action="delete" title="Delete block" aria-label="Delete block">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
           <path d="M3 6h18M19 6v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6m3 0V4a2 2 0 012-2h4a2 2 0 012 2v2"/>
         </svg>
       </button>
@@ -391,7 +424,7 @@ const AuthorlyEditorInner: React.ForwardRefRenderFunction<
     if (initialContent && initialContent.trim()) {
       // Parse HTML and create blocks
       const tempDiv = document.createElement('div');
-      tempDiv.innerHTML = initialContent;
+      tempDiv.innerHTML = sanitizeHtml(initialContent);
 
       Array.from(tempDiv.children).forEach(child => {
         if (child instanceof HTMLElement) {
@@ -423,14 +456,13 @@ const AuthorlyEditorInner: React.ForwardRefRenderFunction<
       updateImagePlaceholders(contentRef.current);
     }
 
-    // Initialize drag and drop
+    // Initialize drag and drop with proper cleanup
+    let cleanupDragDrop: (() => void) | undefined;
     if (!readOnly && contentRef.current) {
-      initDragDrop({
+      cleanupDragDrop = initDragDrop({
         container: contentRef.current,
         handleSelector: '[data-drag-handle]',
         getSelectedBlocks: () => {
-          // Use ref instead of closure to get current selection
-          // This avoids re-initializing drag system on every selection change
           if (!contentRef.current) return [];
           const allBlocks = Array.from(contentRef.current.querySelectorAll('.cb-block')) as HTMLElement[];
           return allBlocks.filter(block => {
@@ -439,18 +471,17 @@ const AuthorlyEditorInner: React.ForwardRefRenderFunction<
           });
         },
         onDragEnd: () => {
-          // DON'T clear selection - keep blocks selected after drag
-          // The user may want to drag again or perform other operations
-
-          // Save to history immediately after reordering blocks
-          if (saveToHistoryImmediateRef.current) {
-            saveToHistoryImmediateRef.current();
-          }
+          saveToHistoryImmediateRef.current?.('dragReorder');
           updateState();
           emitChange();
         },
       });
     }
+
+    return () => {
+      cleanupDragDrop?.();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [readOnly]); // Only re-init when readOnly changes, not on every selection change
 
   // Auto focus
@@ -466,160 +497,10 @@ const AuthorlyEditorInner: React.ForwardRefRenderFunction<
   }, [autoFocus]);
 
   // Detect block type from HTML element
-  const detectBlockType = (element: HTMLElement): BlockType => {
-    const tag = element.tagName.toLowerCase();
-    const className = element.className || '';
-
-    switch (tag) {
-      case 'h1': return 'heading';
-      case 'h2': return 'heading';
-      case 'h3': return 'heading';
-      case 'h4': return 'heading';
-      case 'h5': return 'heading';
-      case 'h6': return 'heading';
-      case 'ul':
-        if (className.includes('checklist') || element.querySelector('input[type="checkbox"]')) {
-          return 'checkList';
-        }
-        return 'bulletList';
-      case 'ol': return 'numberedList';
-      case 'blockquote': return 'quote';
-      case 'pre': return 'code';
-      case 'figure':
-        if (element.querySelector('img')) return 'image';
-        if (element.querySelector('video, iframe')) return 'video';
-        return 'paragraph';
-      case 'hr': return 'divider';
-      case 'table': return 'table';
-      case 'aside': return 'callout';
-      case 'details': return 'accordion';
-      case 'div':
-        if (className.includes('code')) return 'code';
-        if (className.includes('callout')) return 'callout';
-        if (className.includes('divider')) return 'divider';
-        if (className.includes('table')) return 'table';
-        if (className.includes('link-preview')) return 'linkPreview';
-        return 'paragraph';
-      default:
-        return 'paragraph';
-    }
-  };
+  // detectBlockType is imported from ../serialization/html-parser
 
   // Extract block data from HTML element
-  const extractBlockData = (element: HTMLElement, type: BlockType): Partial<BlockData> => {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const data: any = { type };
-
-    // CRITICAL FIX (Bug #17): Never preserve data-block-id from pasted content
-    // Always generate fresh IDs to prevent duplicates
-    // The 'id' field will be auto-generated by createBlockWithControls
-
-    switch (type) {
-      case 'heading': {
-        const level = parseInt(element.tagName.charAt(1)) || 2;
-        data.level = level;
-        data.content = element.innerHTML;
-        break;
-      }
-      case 'paragraph':
-        data.content = element.innerHTML;
-        break;
-      case 'bulletList':
-      case 'numberedList':
-      case 'checkList': {
-        const items: Array<{id: string; content: string; checked?: boolean}> = [];
-        element.querySelectorAll(':scope > li').forEach(li => {
-          // Clone so we can mutate without affecting the DOM
-          const liClone = li.cloneNode(true) as HTMLElement;
-
-          // Remove nested sublists — they aren't supported as inline content
-          liClone.querySelectorAll('ul, ol').forEach(sub => sub.remove());
-
-          // Unwrap single <p> wrapper that some sources (Google Docs) put inside <li>
-          const children = Array.from(liClone.childNodes);
-          const pWrapped = children.length === 1 && (children[0] as HTMLElement).tagName === 'P';
-          const content = pWrapped
-            ? (children[0] as HTMLElement).innerHTML.trim()
-            : liClone.innerHTML.trim();
-
-          items.push({
-            id: generateId(),
-            content,
-            checked: li.querySelector('input[type="checkbox"]')?.hasAttribute('checked'),
-          });
-        });
-        // Only create the block if there are actual items
-        if (items.length === 0) {
-          items.push({ id: generateId(), content: '' });
-        }
-        data.items = items;
-        break;
-      }
-      case 'quote':
-        data.content = element.innerHTML;
-        break;
-      case 'code': {
-        const code = element.querySelector('code') || element;
-        data.content = code.textContent || '';
-        data.language = element.getAttribute('data-language') || 'plaintext';
-        break;
-      }
-      case 'image': {
-        const img = element.querySelector('img');
-        data.src = img?.src || '';
-        data.alt = img?.alt || '';
-        data.caption = element.querySelector('figcaption')?.textContent || '';
-        break;
-      }
-      case 'divider':
-        data.style = 'solid';
-        break;
-      case 'callout':
-        data.calloutType = element.getAttribute('data-callout-type') || 'info';
-        data.content = element.querySelector('.cb-callout-body')?.innerHTML || element.innerHTML;
-        break;
-      case 'accordion':
-        data.title = element.querySelector('summary')?.textContent || '';
-        data.content = element.querySelector('.cb-accordion-content')?.innerHTML || '';
-        data.open = (element as HTMLDetailsElement).open;
-        break;
-      case 'table': {
-        // Parse table structure — works with or without <thead>/<tbody> wrappers
-        const rows: Array<{cells: Array<{content: string}>}> = [];
-        let hasHeader = false;
-        element.querySelectorAll('tr').forEach((tr, rowIndex) => {
-          const cells: Array<{content: string}> = [];
-          tr.querySelectorAll('th, td').forEach(cell => {
-            if (cell.tagName === 'TH') hasHeader = true;
-            // Unwrap single <p> wrapper that external sources put inside cells
-            const cellChildren = Array.from(cell.childNodes);
-            const pWrapped = cellChildren.length === 1 && (cellChildren[0] as HTMLElement).tagName === 'P';
-            const content = pWrapped
-              ? (cellChildren[0] as HTMLElement).innerHTML.trim()
-              : cell.innerHTML.trim();
-            cells.push({ content });
-          });
-          if (cells.length > 0) rows.push({ cells });
-          void rowIndex; // suppress unused var warning
-        });
-        if (rows.length === 0) {
-          // Fallback: empty 2x2 table
-          rows.push({ cells: [{ content: '' }, { content: '' }] });
-          rows.push({ cells: [{ content: '' }, { content: '' }] });
-        }
-        data.rows = rows;
-        data.hasHeader = hasHeader;
-        break;
-      }
-      case 'linkPreview':
-        data.url = element.getAttribute('data-url') || '';
-        break;
-    }
-
-    // CRITICAL FIX (Bug #17): Explicitly exclude any data-block-id that might have been in the element
-    // This ensures we never copy IDs from pasted content
-    return data;
-  };
+  // extractBlockData is imported from ../serialization/html-parser
 
   /**
    * Get full editor state HTML (internal use for undo/redo)
@@ -641,175 +522,8 @@ const AuthorlyEditorInner: React.ForwardRefRenderFunction<
 
   // Get clean HTML output (no editor artifacts)
   const getHTML = useCallback((options: GetHTMLOptions = {}): string => {
-    const {
-      stripEditorUI = true,
-      stripDataAttributes = true,
-      optimizeImages = true,
-      addResponsiveImages = true,
-    } = options;
-
     if (!contentRef.current) return '';
-
-    let html = '';
-
-    contentRef.current.querySelectorAll('.cb-block').forEach(wrapper => {
-      const type = wrapper.getAttribute('data-block-type') as BlockType;
-      const content = wrapper.querySelector('.cb-block-content');
-
-      if (!content) return;
-
-      // Get the actual content element
-      const blockElement = content.firstElementChild as HTMLElement;
-      if (!blockElement) return;
-
-      // Clone and clean
-      const clone = blockElement.cloneNode(true) as HTMLElement;
-
-      // Remove editor-specific attributes and elements
-      clone.removeAttribute('data-placeholder');
-      clone.removeAttribute('contenteditable');
-      clone.querySelectorAll('[data-placeholder]').forEach(el => el.removeAttribute('data-placeholder'));
-      clone.querySelectorAll('[contenteditable]').forEach(el => el.removeAttribute('contenteditable'));
-
-      if (stripEditorUI) {
-        // Remove all editor UI controls
-        clone.querySelectorAll('.cb-code-toolbar, .cb-image-controls, .cb-table-controls').forEach(el => el.remove());
-        
-        // For callout icons: keep the icon but remove the interactive dropdown
-        clone.querySelectorAll('.cb-callout-icon-container').forEach(container => {
-          const dropdown = container.querySelector('.cb-callout-type-selector');
-          if (dropdown) dropdown.remove();
-          
-          const icon = container.querySelector('.cb-callout-icon');
-          if (icon) {
-            icon.removeAttribute('role');
-            icon.removeAttribute('tabindex');
-            icon.removeAttribute('title');
-          }
-        });
-        
-        // Remove image editor UI elements (uploading state, alt text input, resize handles)
-        clone.querySelectorAll('.cb-image-uploading, .cb-image-error, .cb-image-alt-editor').forEach(el => el.remove());
-        
-        // Remove resize handles and unwrap resizable wrapper for clean HTML
-        clone.querySelectorAll('.cb-image-resizable').forEach(wrapper => {
-          const img = wrapper.querySelector('img');
-          if (img && wrapper.parentElement) {
-            // Move img out of resizable wrapper
-            wrapper.parentElement.appendChild(img);
-          }
-          wrapper.remove();
-        });
-        
-        // Remove image container wrapper for clean semantic HTML
-        clone.querySelectorAll('.cb-image-container').forEach(container => {
-          const img = container.querySelector('img');
-          if (img && container.parentElement) {
-            // Move img out of container
-            container.parentElement.insertBefore(img, container);
-          }
-          container.remove();
-        });
-        
-        // Remove all editor CSS classes (cb-* prefix) from all elements
-        const stripEditorClasses = (element: HTMLElement) => {
-          if (element.className) {
-            const classes = Array.from(element.classList);
-            const cleanClasses = classes.filter(cls => !cls.startsWith('cb-'));
-            if (cleanClasses.length > 0) {
-              element.className = cleanClasses.join(' ');
-            } else {
-              element.removeAttribute('class');
-            }
-          }
-          // Recursively clean child elements
-          Array.from(element.children).forEach(child => {
-            if (child instanceof HTMLElement) {
-              stripEditorClasses(child);
-            }
-          });
-        };
-        stripEditorClasses(clone);
-      }
-
-      if (stripDataAttributes) {
-        // Remove internal data attributes
-        clone.removeAttribute('data-block-id');
-        clone.querySelectorAll('[data-block-id]').forEach(el => el.removeAttribute('data-block-id'));
-      }
-
-      // Optimize images
-      if (optimizeImages || addResponsiveImages) {
-        clone.querySelectorAll('img').forEach(img => {
-          const src = img.getAttribute('src');
-          if (!src) return;
-
-          // Check if it's a Cloudinary URL
-          if (src.includes('cloudinary.com')) {
-            if (optimizeImages) {
-              // Add optimization params (q_auto, f_auto)
-              const optimizedUrl = optimizeCloudinaryUrl(src);
-              img.setAttribute('src', optimizedUrl);
-            }
-
-            if (addResponsiveImages) {
-              // Generate responsive srcset based on original image width
-              const width = parseInt(img.getAttribute('data-width') || '800', 10);
-              // Generate standard responsive widths based on original size
-              const widths = [480, 768, 1024, 1280, 1920].filter(w => w <= width * 1.5);
-              const srcset = generateCloudinarySrcset(src, widths);
-              if (srcset) {
-                img.setAttribute('srcset', srcset);
-                img.setAttribute('sizes', '(max-width: 768px) 100vw, (max-width: 1200px) 80vw, 1200px');
-              }
-            }
-          } 
-          // For non-Cloudinary images (S3, custom, etc.), add basic responsive attributes
-          else if (addResponsiveImages && !src.startsWith('data:')) {
-            // Get original width if available
-            const width = parseInt(img.getAttribute('data-width') || '800', 10);
-            
-            // For S3 and other CDNs, we can't generate transformed URLs automatically
-            // But we can still set the sizes attribute for better browser optimization
-            img.setAttribute('sizes', '(max-width: 768px) 100vw, (max-width: 1200px) 80vw, 1200px');
-            
-            // Add width/height attributes for better layout stability
-            const height = parseInt(img.getAttribute('data-height') || '600', 10);
-            img.setAttribute('width', String(width));
-            img.setAttribute('height', String(height));
-          }
-
-          // Clean up internal data attributes from images
-          if (stripDataAttributes) {
-            img.removeAttribute('data-width');
-            img.removeAttribute('data-height');
-            img.removeAttribute('data-public-id');
-          }
-        });
-      }
-
-      // Special handling for different block types
-      switch (type) {
-        case 'code': {
-          const codeEl = clone.querySelector('code');
-          const preEl = clone.querySelector('pre');
-          if (codeEl && preEl) {
-            const lang = clone.getAttribute('data-language') || 'plaintext';
-            html += `<pre data-language="${lang}"><code>${codeEl.textContent}</code></pre>\n`;
-          } else {
-            html += clone.outerHTML + '\n';
-          }
-          break;
-        }
-        case 'divider':
-          html += '<hr>\n';
-          break;
-        default:
-          html += clone.outerHTML + '\n';
-      }
-    });
-
-    return html.trim();
+    return serializeEditorHTML(contentRef.current, options);
   }, []);
 
   // Set HTML content
@@ -818,7 +532,7 @@ const AuthorlyEditorInner: React.ForwardRefRenderFunction<
     contentRef.current.innerHTML = '';
 
     const tempDiv = document.createElement('div');
-    tempDiv.innerHTML = html;
+    tempDiv.innerHTML = sanitizeHtml(html);
 
     Array.from(tempDiv.children).forEach(child => {
       if (child instanceof HTMLElement) {
@@ -834,6 +548,16 @@ const AuthorlyEditorInner: React.ForwardRefRenderFunction<
       contentRef.current.appendChild(block);
     }
 
+    // Ensure loaded images have controls (alignment, crop, alt editor)
+    contentRef.current.querySelectorAll('figure.cb-image').forEach((fig) => {
+      if (fig instanceof HTMLElement && fig.querySelector('img')) {
+        addBlockImageControls(fig);
+      }
+    });
+
+    updateState();
+    saveToHistoryImmediateRef.current?.('setHTML');
+
     // Restore focus to first editable element if requested
     if (restoreFocus) {
       setTimeout(() => {
@@ -843,6 +567,7 @@ const AuthorlyEditorInner: React.ForwardRefRenderFunction<
         }
       }, 0);
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [createBlockWithControls]);
 
   const getText = useCallback((): string => {
@@ -865,7 +590,14 @@ const AuthorlyEditorInner: React.ForwardRefRenderFunction<
   const updateState = useCallback(() => {
     if (!contentRef.current) return;
 
-    const text = contentRef.current.textContent || '';
+    // Exclude editor-only UI chrome text (copy/edit buttons, dropdown labels, placeholders)
+    const clone = contentRef.current.cloneNode(true) as HTMLElement;
+    clone
+      .querySelectorAll(
+        '.cb-block-controls, .cb-code-toolbar, .cb-table-controls, .cb-image-controls, .cb-image-alt-editor, .cb-image-placeholder, .cb-video-placeholder, .cb-excalidraw-edit-btn, .cb-excalidraw-placeholder, .cb-callout-type-selector, .cb-link-preview-actions',
+      )
+      .forEach((el) => el.remove());
+    const text = clone.textContent || '';
 
     setEditorState(prev => ({
       ...prev,
@@ -874,13 +606,17 @@ const AuthorlyEditorInner: React.ForwardRefRenderFunction<
     }));
   }, []);
 
-  const emitChange = useCallback(
-    debounce(() => {
-      if (onChange) {
-        onChange(getHTML());
-      }
-    }, 300),
-    [onChange, getHTML]
+  const onChangeRef = useRef(onChange);
+  onChangeRef.current = onChange;
+
+  const emitChange = useMemo(
+    () =>
+      debounce(() => {
+        if (onChangeRef.current) {
+          onChangeRef.current(getHTML());
+        }
+      }, 300),
+    [getHTML],
   );
 
   /**
@@ -958,7 +694,7 @@ const AuthorlyEditorInner: React.ForwardRefRenderFunction<
             const preEl = clone.querySelector('pre');
             if (codeEl && preEl) {
               const lang = clone.getAttribute('data-language') || 'plaintext';
-              cleanHTML += `<pre data-language="${lang}"><code>${codeEl.textContent}</code></pre>\n`;
+              cleanHTML += `<pre data-language="${escapeHtmlText(lang)}"><code>${escapeHtmlText(codeEl.textContent || '')}</code></pre>\n`;
             } else {
               cleanHTML += clone.outerHTML + '\n';
             }
@@ -972,9 +708,12 @@ const AuthorlyEditorInner: React.ForwardRefRenderFunction<
             const caption = clone.querySelector('figcaption');
             if (img) {
               cleanHTML += '<figure>';
-              cleanHTML += `<img src="${img.src}" alt="${img.alt || ''}" />`;
+              const safeImgSrc = sanitizeUrl(img.src, 'image') || '';
+              if (safeImgSrc) {
+                cleanHTML += `<img src="${escapeHtmlText(safeImgSrc)}" alt="${escapeHtmlText(img.alt || '')}" />`;
+              }
               if (caption && caption.textContent?.trim()) {
-              cleanHTML += `<figcaption>${caption.textContent}</figcaption>`;
+              cleanHTML += `<figcaption>${escapeHtmlText(caption.textContent || '')}</figcaption>`;
             }
             cleanHTML += '</figure>\n';
           }
@@ -1078,7 +817,7 @@ const AuthorlyEditorInner: React.ForwardRefRenderFunction<
           const preEl = clone.querySelector('pre');
           if (codeEl && preEl) {
             const lang = clone.getAttribute('data-language') || 'plaintext';
-            cleanHTML += `<pre data-language="${lang}"><code>${codeEl.textContent}</code></pre>\n`;
+            cleanHTML += `<pre data-language="${escapeHtmlText(lang)}"><code>${escapeHtmlText(codeEl.textContent || '')}</code></pre>\n`;
           } else {
             cleanHTML += clone.outerHTML + '\n';
           }
@@ -1092,9 +831,12 @@ const AuthorlyEditorInner: React.ForwardRefRenderFunction<
           const caption = clone.querySelector('figcaption');
           if (img) {
             cleanHTML += '<figure>';
-            cleanHTML += `<img src="${img.src}" alt="${img.alt || ''}" />`;
+            const safeImgSrc = sanitizeUrl(img.src, 'image') || '';
+            if (safeImgSrc) {
+              cleanHTML += `<img src="${escapeHtmlText(safeImgSrc)}" alt="${escapeHtmlText(img.alt || '')}" />`;
+            }
             if (caption && caption.textContent?.trim()) {
-              cleanHTML += `<figcaption>${caption.textContent}</figcaption>`;
+              cleanHTML += `<figcaption>${escapeHtmlText(caption.textContent || '')}</figcaption>`;
             }
             cleanHTML += '</figure>\n';
           }
@@ -1112,147 +854,16 @@ const AuthorlyEditorInner: React.ForwardRefRenderFunction<
    * Capture current cursor position for undo/redo
    * Returns block ID and offset within that block
    */
-  const captureCursorPosition = useCallback((): {
-    blockId: string | null;
-    offset: number;
-    isCollapsed: boolean;
-  } | null => {
-    const selection = window.getSelection();
-    if (!selection || !selection.rangeCount) return null;
-
-    const range = selection.getRangeAt(0);
-
-    // Find the block containing the cursor
-    let node = range.startContainer;
-
-    // Walk up to find the block
-    while (node && node !== contentRef.current) {
-      if (node instanceof HTMLElement && node.classList?.contains('cb-block')) {
-        const blockId = node.getAttribute('data-block-id');
-
-        // Get the editable element within this block
-        const editableElement = node.querySelector('[contenteditable="true"]') as HTMLElement;
-        if (!editableElement) return { blockId, offset: 0, isCollapsed: selection.isCollapsed };
-
-        // Calculate offset within the editable element
-        let offset = 0;
-        try {
-          const preRange = document.createRange();
-          preRange.selectNodeContents(editableElement);
-          preRange.setEnd(range.startContainer, range.startOffset);
-          offset = preRange.toString().length;
-        // eslint-disable-next-line @typescript-eslint/no-unused-vars
-        } catch (_e) {
-          offset = 0;
-        }
-
-        return { blockId, offset, isCollapsed: selection.isCollapsed };
-      }
-      node = node.parentNode as Node;
-    }
-
-    return null;
+  const captureCursorPosition = useCallback((): CursorPosition | null => {
+    return captureDomCursorPosition(contentRef.current);
   }, []);
 
   /**
    * Restore cursor position after undo/redo
    * Places cursor back where it was
    */
-  const restoreCursorPosition = useCallback((position: {
-    blockId: string | null;
-    offset: number;
-    isCollapsed: boolean;
-  } | null): void => {
-    if (!position || !position.blockId || !contentRef.current) return;
-
-    // Find the block
-    const block = contentRef.current.querySelector(`[data-block-id="${position.blockId}"]`);
-    if (!block) {
-      // Block doesn't exist anymore - focus first available block
-      const firstBlock = contentRef.current.querySelector('.cb-block [contenteditable="true"]') as HTMLElement;
-      if (firstBlock) {
-        firstBlock.focus();
-      }
-      return;
-    }
-
-    // Find the editable element
-    const editableElement = block.querySelector('[contenteditable="true"]') as HTMLElement;
-    if (!editableElement) return;
-
-    // Restore cursor position within the element
-    try {
-      const range = document.createRange();
-      const selection = window.getSelection();
-      if (!selection) return;
-
-      // PROFESSIONAL FIX: Handle empty blocks (no text nodes)
-      // Check if element is empty or has only whitespace
-      const textContent = editableElement.textContent || '';
-      
-      if (textContent.length === 0) {
-        // Empty block - just place cursor at start
-        range.selectNodeContents(editableElement);
-        range.collapse(true);
-        selection.removeAllRanges();
-        selection.addRange(range);
-        editableElement.focus();
-        return;
-      }
-
-      // Walk through text nodes to find the offset
-      const walker = document.createTreeWalker(
-        editableElement,
-        NodeFilter.SHOW_TEXT,
-        null
-      );
-
-      let currentOffset = 0;
-      let found = false;
-      let node: Node | null = walker.nextNode();
-
-      while (node) {
-        const nodeLength = node.textContent?.length || 0;
-
-        if (currentOffset + nodeLength >= position.offset) {
-          // Found the node containing our offset
-          const localOffset = position.offset - currentOffset;
-          range.setStart(node, Math.min(localOffset, nodeLength));
-          range.setEnd(node, Math.min(localOffset, nodeLength));
-          found = true;
-          break;
-        }
-
-        currentOffset += nodeLength;
-        node = walker.nextNode();
-      }
-
-      if (!found) {
-        // PROFESSIONAL FIX: Offset not found or beyond content length
-        // Place cursor at the last valid position
-        if (currentOffset > 0 && walker.currentNode) {
-          // We have some text content, place at end of last text node
-          const lastTextNode = walker.currentNode;
-          const lastNodeLength = lastTextNode.textContent?.length || 0;
-          range.setStart(lastTextNode, lastNodeLength);
-          range.setEnd(lastTextNode, lastNodeLength);
-        } else {
-          // Fallback: place at end of element
-          range.selectNodeContents(editableElement);
-          range.collapse(false);
-        }
-      }
-
-      selection.removeAllRanges();
-      selection.addRange(range);
-
-      // Focus the element
-      editableElement.focus();
-    // eslint-disable-next-line @typescript-eslint/no-unused-vars
-    } catch (_e) {
-      // Fallback: just focus the element
-      editableElement.focus();
-    }
+  const restoreCursorPosition = useCallback((position: CursorPosition | null): void => {
+    restoreDomCursorPosition(contentRef.current, position);
   }, []);
 
   // Save to history - IMMEDIATE (for structural changes like add/delete block)
@@ -1335,11 +946,9 @@ const AuthorlyEditorInner: React.ForwardRefRenderFunction<
   const handleUndo = useCallback(() => {
     // PROFESSIONAL FIX: Check if undo stack has at least one entry
     if (undoStackRef.current.length === 0) {
-      console.log('🔙 Undo: No history available');
       return;
     }
 
-    console.log('🔙 Undo: Stack size =', undoStackRef.current.length);
 
     // Cancel any pending debounced saves to avoid conflicts
     debouncedSaveToHistory.cancel();
@@ -1378,9 +987,10 @@ const AuthorlyEditorInner: React.ForwardRefRenderFunction<
 
     // Restore the previous state's HTML
     setEditorStateHTML(previousEntry.html);
+    updateState();
+    emitChange();
 
-    // PROFESSIONAL FIX: Use double RAF for more reliable cursor restoration
-    // First RAF ensures HTML is rendered, second RAF ensures layout is complete
+    // Double RAF for reliable cursor restoration
     requestAnimationFrame(() => {
       requestAnimationFrame(() => {
         restoreCursorPosition(previousEntry.cursorPosition);
@@ -1393,16 +1003,14 @@ const AuthorlyEditorInner: React.ForwardRefRenderFunction<
         }
       });
     });
-  }, [getEditorStateHTML, setEditorStateHTML, captureCursorPosition, restoreCursorPosition, debouncedSaveToHistory, selectedBlockIds]);
+  }, [getEditorStateHTML, setEditorStateHTML, captureCursorPosition, restoreCursorPosition, debouncedSaveToHistory, selectedBlockIds, updateState, emitChange]);
 
   const handleRedo = useCallback(() => {
     // PROFESSIONAL FIX: Check if redo stack has at least one entry
     if (redoStackRef.current.length === 0) {
-      console.log('🔜 Redo: No redo history available');
       return;
     }
 
-    console.log('🔜 Redo: Stack size =', redoStackRef.current.length);
 
     // Cancel any pending debounced saves to avoid conflicts
     debouncedSaveToHistory.cancel();
@@ -1441,9 +1049,10 @@ const AuthorlyEditorInner: React.ForwardRefRenderFunction<
 
     // Restore the next state's HTML
     setEditorStateHTML(nextEntry.html);
+    updateState();
+    emitChange();
 
-    // PROFESSIONAL FIX: Use double RAF for more reliable cursor restoration
-    // First RAF ensures HTML is rendered, second RAF ensures layout is complete
+    // Double RAF for reliable cursor restoration
     requestAnimationFrame(() => {
       requestAnimationFrame(() => {
         restoreCursorPosition(nextEntry.cursorPosition);
@@ -1456,7 +1065,7 @@ const AuthorlyEditorInner: React.ForwardRefRenderFunction<
         }
       });
     });
-  }, [getEditorStateHTML, setEditorStateHTML, captureCursorPosition, restoreCursorPosition, debouncedSaveToHistory, selectedBlockIds]);
+  }, [getEditorStateHTML, setEditorStateHTML, captureCursorPosition, restoreCursorPosition, debouncedSaveToHistory, selectedBlockIds, updateState, emitChange]);
 
   // Insert a new block
   const insertBlockAfter = useCallback((type: BlockType, afterBlockId?: string, data?: Partial<BlockData>): HTMLElement | null => {
@@ -1556,7 +1165,7 @@ const AuthorlyEditorInner: React.ForwardRefRenderFunction<
 
   // Transform block to different type
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const transformBlockType = useCallback((blockId: string, newType: BlockType, data?: Record<string, any>): void => {
+  const transformBlockType = useCallback((blockId: string, newType: BlockType, data?: Record<string, any>): HTMLElement | undefined => {
     if (!contentRef.current) return;
 
     const wrapper = contentRef.current.querySelector(`[data-block-id="${blockId}"]`);
@@ -1592,73 +1201,147 @@ const AuthorlyEditorInner: React.ForwardRefRenderFunction<
 
     updateState();
     emitChange();
+    return newBlock;
   }, [createBlockWithControls, saveToHistoryImmediate, updateState, emitChange]);
 
-  // Store editorState in a ref to avoid re-creating instance on every state change
+  // Store latest handlers in refs so editorInstance stays identity-stable (onReady fires ONCE!)
   const editorStateRef = useRef(editorState);
   editorStateRef.current = editorState;
-
-  // Store activeBlockId in a ref to avoid re-creating instance
   const activeBlockIdRef = useRef(activeBlockId);
   activeBlockIdRef.current = activeBlockId;
+  const selectionVersionRef = useRef(selectionVersion);
+  selectionVersionRef.current = selectionVersion;
+  const apiRefs = useRef({
+    getHTML,
+    setHTML,
+    getText,
+    insertBlockAfter,
+    deleteBlockById,
+    moveBlock,
+    transformBlockType,
+    handleUndo,
+    handleRedo,
+    focus,
+    blur,
+    emitChange,
+    updateState,
+  });
+  apiRefs.current = {
+    getHTML,
+    setHTML,
+    getText,
+    insertBlockAfter,
+    deleteBlockById,
+    moveBlock,
+    transformBlockType,
+    handleUndo,
+    handleRedo,
+    focus,
+    blur,
+    emitChange,
+    updateState,
+  };
 
-  // Create stable editor instance that doesn't change on every keystroke
+  // Identity-stable EditorInstance â€” never recreated on selection changes or prop churn
   const editorInstance = useMemo((): EditorInstance | null => {
-    // Need isMounted to ensure refs are populated
     if (!isMounted || !containerRef.current || !contentRef.current) return null;
 
-    return {
+    const instance: EditorInstance = {
       container: contentRef.current,
-      config: props,
-      get state() { return editorStateRef.current; }, // Getter to always return current state
-      getHTML,
-      setHTML,
-      getText,
-      insertBlock: (type, data) => insertBlockAfter(type, activeBlockIdRef.current || undefined, data),
+      get config() { return propsRef.current; },
+      get state() { return editorStateRef.current; },
+      get selectionVersion() { return selectionVersionRef.current; },
+      getHTML: () => apiRefs.current.getHTML(),
+      setHTML: (html: string) => apiRefs.current.setHTML(html),
+      getText: () => apiRefs.current.getText(),
+      insertBlock: (type, data) => apiRefs.current.insertBlockAfter(type, activeBlockIdRef.current || undefined, data),
       deleteBlock: (block) => {
         const id = block.getAttribute('data-block-id');
-        if (id) deleteBlockById(id);
+        if (id) apiRefs.current.deleteBlockById(id);
       },
       moveBlock: (block, direction) => {
         const id = block.getAttribute('data-block-id');
-        if (id) moveBlock(id, direction);
+        if (id) apiRefs.current.moveBlock(id, direction);
       },
       transformBlock: (block, newType, data) => {
         const id = block.getAttribute('data-block-id');
-        if (id) transformBlockType(id, newType, data);
+        if (id) {
+          const updated = apiRefs.current.transformBlockType(id, newType, data);
+          if (updated) return updated;
+        }
         return block;
       },
       toggleFormat: (format: InlineFormat) => {
-        switch (format) {
-          case 'bold': document.execCommand('bold'); break;
-          case 'italic': document.execCommand('italic'); break;
-          case 'underline': document.execCommand('underline'); break;
-          case 'strikethrough': document.execCommand('strikeThrough'); break;
-        }
-        emitChange();
+        if (!contentRef.current) return;
+        toggleDomFormat(format, contentRef.current);
+        apiRefs.current.updateState();
+        apiRefs.current.emitChange();
+        saveToHistoryImmediateRef.current?.(`toggleFormat:${format}`);
       },
       isFormatActive: (format: InlineFormat) => {
-        switch (format) {
-          case 'bold': return document.queryCommandState('bold');
-          case 'italic': return document.queryCommandState('italic');
-          case 'underline': return document.queryCommandState('underline');
-          case 'strikethrough': return document.queryCommandState('strikeThrough');
-          default: return false;
+        if (!contentRef.current) return false;
+        return isDomFormatActive(format, contentRef.current);
+      },
+      undo: () => apiRefs.current.handleUndo(),
+      redo: () => apiRefs.current.handleRedo(),
+      focus: () => apiRefs.current.focus(),
+      blur: () => apiRefs.current.blur(),
+      destroy: () => {
+        apiRefs.current.emitChange.cancel();
+        debouncedSaveToHistory.cancel();
+        destroyCleanupRef.current.forEach((fn) => fn());
+        destroyCleanupRef.current = [];
+        customCommandsRef.current.clear();
+      },
+      registerBlock: (def) => blockRegistry.register(def),
+      registerCommand: (command: Command) => {
+        customCommandsRef.current.set(command.name, command);
+      },
+      executeCommand: (name: CommandName, ...args: unknown[]) => {
+        const custom = customCommandsRef.current.get(name);
+        if (custom) {
+          if (!custom.canExecute || custom.canExecute(instance)) {
+            custom.execute(instance, ...args);
+          }
+          return;
+        }
+        switch (name) {
+          case 'undo': apiRefs.current.handleUndo(); break;
+          case 'redo': apiRefs.current.handleRedo(); break;
+          case 'toggleFormat':
+            if (typeof args[0] === 'string' && contentRef.current) {
+              toggleDomFormat(args[0] as InlineFormat, contentRef.current);
+              apiRefs.current.updateState();
+              apiRefs.current.emitChange();
+              saveToHistoryImmediateRef.current?.(`toggleFormat:${args[0]}`);
+            }
+            break;
+          case 'insertLink':
+            if (typeof args[0] === 'string' && contentRef.current) {
+              insertDomLink(contentRef.current, args[0], typeof args[1] === 'string' ? args[1] : undefined);
+              apiRefs.current.updateState();
+              apiRefs.current.emitChange();
+              saveToHistoryImmediateRef.current?.('insertLink');
+            }
+            break;
+          case 'insertBlock':
+            if (typeof args[0] === 'string') {
+              apiRefs.current.insertBlockAfter(args[0] as BlockType, activeBlockIdRef.current || undefined, args[1] as Partial<BlockData> | undefined);
+            }
+            break;
+          case 'deleteBlock':
+            if (args[0] instanceof HTMLElement) {
+              const id = args[0].getAttribute('data-block-id');
+              if (id) apiRefs.current.deleteBlockById(id);
+            }
+            break;
+          default:
+            break;
         }
       },
-      selectionVersion, // Include to trigger toolbar re-render on selection change
-      undo: handleUndo,
-      redo: handleRedo,
-      focus,
-      blur,
-      destroy: () => { },
-      registerBlock: (def) => blockRegistry.register(def),
-      registerCommand: () => { },
-      executeCommand: () => { },
     };
-    // Only recreate when truly necessary - not on editorState or activeBlockId changes
-  }, [isMounted, selectionVersion, props, getHTML, setHTML, getText, insertBlockAfter, deleteBlockById,
-    moveBlock, transformBlockType, handleUndo, handleRedo, focus, blur, emitChange]);
+    return instance;
+  }, [isMounted]);
 
   // Expose methods via ref
   useImperativeHandle(ref, () => ({
@@ -1672,9 +1355,10 @@ const AuthorlyEditorInner: React.ForwardRefRenderFunction<
     getEditor: () => editorInstance,
   }), [getHTML, setHTML, getText, focus, blur, insertBlockAfter, editorInstance]);
 
-  // Notify ready
+  // Notify ready strictly once per editor lifecycle
   useEffect(() => {
-    if (onReady && editorInstance) {
+    if (editorInstance && onReady && !readyFiredRef.current) {
+      readyFiredRef.current = true;
       onReady(editorInstance);
     }
   }, [onReady, editorInstance]);
@@ -1686,12 +1370,14 @@ const AuthorlyEditorInner: React.ForwardRefRenderFunction<
       container.innerHTML = `
         <div class="cb-image-uploading">
           <div class="cb-spinner"></div>
-          <p class="cb-upload-filename">Uploading ${filename}...</p>
+          <p class="cb-upload-filename"></p>
           <div class="cb-upload-progress">
             <div class="cb-upload-progress-bar" style="width: 0%"></div>
           </div>
         </div>
       `;
+      const filenameEl = container.querySelector('.cb-upload-filename');
+      if (filenameEl) filenameEl.textContent = `Uploading ${filename}...`;
     }
   }, []);
 
@@ -1705,83 +1391,18 @@ const AuthorlyEditorInner: React.ForwardRefRenderFunction<
           <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>
           </svg>
-          <p class="cb-error-message">${message}</p>
+          <p class="cb-error-message"></p>
           <button type="button" class="cb-retry-upload">Try Again</button>
         </div>
       `;
+      const errEl = container.querySelector('.cb-error-message');
+      if (errEl) errEl.textContent = message;
     }
   }, []);
 
-  // Helper: Add image controls (alignment, crop, alt text)
+  // Shared helper from src/blocks/media/image.ts (includes alignment, crop, and alt editor)
   const addImageControls = useCallback((figure: HTMLElement) => {
-    // Add alignment/crop controls
-    let controls = figure.querySelector('.cb-image-controls');
-    if (!controls) {
-      controls = document.createElement('div');
-      controls.className = 'cb-image-controls';
-      controls.innerHTML = `
-        <button type="button" class="cb-image-align" data-align="left" title="Align left">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <line x1="17" x2="3" y1="10" y2="10"/><line x1="21" x2="3" y1="6" y2="6"/><line x1="21" x2="3" y1="14" y2="14"/><line x1="17" x2="3" y1="18" y2="18"/>
-          </svg>
-        </button>
-        <button type="button" class="cb-image-align" data-align="center" title="Align center">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <line x1="18" x2="6" y1="10" y2="10"/><line x1="21" x2="3" y1="6" y2="6"/><line x1="21" x2="3" y1="14" y2="14"/><line x1="18" x2="6" y1="18" y2="18"/>
-          </svg>
-        </button>
-        <button type="button" class="cb-image-align" data-align="right" title="Align right">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <line x1="21" x2="7" y1="10" y2="10"/><line x1="21" x2="3" y1="6" y2="6"/><line x1="21" x2="3" y1="14" y2="14"/><line x1="21" x2="7" y1="18" y2="18"/>
-          </svg>
-        </button>
-        <span class="cb-image-controls-divider"></span>
-        <button type="button" class="cb-image-crop" data-action="crop" title="Crop image">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <path d="M6 2v14a2 2 0 0 0 2 2h14"/><path d="M18 22V8a2 2 0 0 0-2-2H2"/>
-          </svg>
-        </button>
-      `;
-      const caption = figure.querySelector('figcaption');
-      // Ensure caption is a direct child before using insertBefore
-      if (caption && caption.parentNode === figure) {
-        figure.insertBefore(controls, caption);
-      } else {
-        figure.appendChild(controls);
-      }
-    }
-
-    // Add alt text editor (important for SEO and accessibility)
-    let altEditor = figure.querySelector('.cb-image-alt-editor');
-    if (!altEditor) {
-      const img = figure.querySelector('img');
-      const currentAlt = img?.alt || '';
-
-      altEditor = document.createElement('div');
-      altEditor.className = 'cb-image-alt-editor';
-      altEditor.innerHTML = `
-        <label class="cb-image-alt-label">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/>
-          </svg>
-          Alt text (for accessibility & SEO)
-        </label>
-        <input 
-          type="text" 
-          class="cb-image-alt-input"
-          placeholder="Describe this image"
-          value="${currentAlt.replace(/"/g, '&quot;')}"
-        />
-      `;
-
-      const caption = figure.querySelector('figcaption');
-      // Ensure caption is a direct child before using insertBefore
-      if (caption && caption.parentNode === figure) {
-        figure.insertBefore(altEditor, caption);
-      } else {
-        figure.appendChild(altEditor);
-      }
-    }
+    addBlockImageControls(figure);
   }, []);
 
   // Handle image file upload with cloud storage support
@@ -1789,24 +1410,22 @@ const AuthorlyEditorInner: React.ForwardRefRenderFunction<
     const input = e.target as HTMLInputElement;
     const file = input.files?.[0];
     
-    console.log('🖼️ handleImageUpload called:', { file: file?.name, hasFile: !!file });
     
     if (!file) return;
 
     const figure = input.closest('figure.cb-image') as HTMLElement;
     if (!figure) {
-      console.error('❌ No figure element found for image upload');
+      console.error('Authorly: No figure element found for image upload');
       return;
     }
 
     // Store block ID to detect if block is removed during upload
     const blockId = figure.getAttribute('data-block-id');
     if (!blockId) {
-      console.error('❌ No block ID found on figure');
+      console.error('Authorly: No block ID found on figure');
       return;
     }
 
-    console.log('✅ Starting image upload process:', { blockId, fileName: file.name, fileSize: file.size });
 
     // Helper to check if block still exists
     const getBlock = (): HTMLElement | null => {
@@ -1817,7 +1436,6 @@ const AuthorlyEditorInner: React.ForwardRefRenderFunction<
 
     // Check if upload service is available
     if (!uploadService) {
-      console.log('📦 No upload service - using base64 fallback');
       // CRITICAL FIX: Validate file size BEFORE processing to prevent browser hangs
       // A 50MB image becomes ~66MB base64 string, which can crash the browser
       const MAX_BASE64_SIZE_MB = 10; // 10MB limit for base64 images
@@ -1836,9 +1454,9 @@ const AuthorlyEditorInner: React.ForwardRefRenderFunction<
 
       // Fallback to base64 with warning
       console.warn(
-        '⚠️ Authorly: No imageUploadConfig provided. Using base64 fallback.\n' +
+        'Authorly: No imageUploadConfig provided. Using base64 fallback.\n' +
         'For production, configure Cloudinary or S3.\n' +
-        'See: https://authorly.dev/docs/image-upload'
+        'See: https://github.com/aadityahasabnis/Authorly/blob/main/docs/upload-testing.md'
       );
 
       try {
@@ -1847,7 +1465,6 @@ const AuthorlyEditorInner: React.ForwardRefRenderFunction<
         // Check if block still exists before updating
         const currentBlock = getBlock();
         if (!currentBlock) {
-          console.log('Block removed during upload, skipping update');
           return;
         }
         
@@ -1891,7 +1508,6 @@ const AuthorlyEditorInner: React.ForwardRefRenderFunction<
       // Check if block still exists before setting image
       const currentBlock = getBlock();
       if (!currentBlock) {
-        console.log('Block removed during upload, skipping image insertion');
         return;
       }
 
@@ -1991,6 +1607,11 @@ const AuthorlyEditorInner: React.ForwardRefRenderFunction<
 
     // Define all event handlers with proper references for cleanup
     const handleChange = (e: Event) => {
+      if (handleCodeDelegatedChange(e)) {
+        saveToHistoryImmediate();
+        emitChange();
+        return;
+      }
       if ((e.target as HTMLElement).matches('.cb-image-input')) {
         handleImageInputChange(e);
       }
@@ -2012,6 +1633,7 @@ const AuthorlyEditorInner: React.ForwardRefRenderFunction<
     };
 
     const handleClickMain = (e: Event) => {
+      if (readOnly) return;
       const target = e.target as HTMLElement;
 
       // Don't interfere with input/textarea/select interactions
@@ -2071,12 +1693,59 @@ const AuthorlyEditorInner: React.ForwardRefRenderFunction<
         const li = checkbox.closest('.cb-list-item') as HTMLElement;
         if (li) {
           saveToHistoryImmediate(); // Use immediate save for checkbox toggle
-          // Toggle cb-checked class based on new checkbox state
-          // Note: checkbox.checked is already updated by the browser at this point
+          // Toggle cb-checked class and sync HTML checked attribute so getHTML()/cloneNode(true) persists it
+          if (checkbox.checked) {
+            checkbox.setAttribute('checked', '');
+          } else {
+            checkbox.removeAttribute('checked');
+          }
           li.classList.toggle('cb-checked', checkbox.checked);
           emitChange();
         }
       }
+
+      // Handle image alt toggle button
+      if (target.closest('.cb-image-alt-btn')) {
+        const figure = target.closest('figure.cb-image') as HTMLElement | null;
+        const altEditor = figure?.querySelector('.cb-image-alt-editor') as HTMLElement | null;
+        if (altEditor) {
+          altEditor.hidden = !altEditor.hidden;
+          if (!altEditor.hidden) {
+            (altEditor.querySelector('.cb-image-alt-input') as HTMLInputElement | null)?.focus();
+          }
+        }
+        return;
+      }
+
+      // Handle link preview Edit/Remove actions
+      const lpAction = target.closest('.cb-link-preview-action') as HTMLButtonElement | null;
+      if (lpAction) {
+        e.preventDefault();
+        e.stopPropagation();
+        const blockWrapper = lpAction.closest('.cb-block') as HTMLElement | null;
+        const lpEl = lpAction.closest('.cb-link-preview') as HTMLElement | null;
+        const action = lpAction.getAttribute('data-action');
+        if (action === 'remove' && blockWrapper) {
+          const id = blockWrapper.getAttribute('data-block-id');
+          if (id) deleteBlockById(id);
+        } else if (action === 'edit' && lpEl) {
+          const currentUrl = lpEl.getAttribute('data-url') || '';
+          const def = blockRegistry.get('linkPreview');
+          if (def && currentUrl) {
+            const nextInput = window.prompt('Enter link URL:', currentUrl);
+            if (nextInput && nextInput.trim()) {
+              saveToHistoryImmediate();
+              def.update(lpEl, { url: nextInput.trim() } as Partial<BlockData>);
+              emitChange();
+            }
+          }
+        }
+        return;
+      }
+
+      // Delegated handlers for code & accordion blocks (survives undo/redo!)
+      if (handleCodeDelegatedClick(e as MouseEvent)) return;
+      if (handleAccordionDelegatedClick(e as MouseEvent)) return;
 
       // Handle Excalidraw placeholder click
       if (target.closest('.cb-excalidraw-placeholder')) {
@@ -2158,11 +1827,19 @@ const AuthorlyEditorInner: React.ForwardRefRenderFunction<
         if (url) {
           const figure = target.closest('figure.cb-video') as HTMLElement;
           if (figure) {
-            saveToHistoryImmediate(); // Use immediate save for video URL
-            setVideoSrc(figure, url);
+            const applied = setVideoSrc(figure, url);
+            if (!applied) return;
+            saveToHistoryImmediate();
             emitChange();
           }
         }
+      }
+
+      // Delegated accordion keydown handling (survives undo/redo, zero execCommand)
+      if (handleAccordionDelegatedKeydown(keyEvent)) {
+        saveToHistory();
+        emitChange();
+        return;
       }
 
       // Handle image URL input
@@ -2173,46 +1850,10 @@ const AuthorlyEditorInner: React.ForwardRefRenderFunction<
         if (url) {
           const figure = target.closest('figure.cb-image') as HTMLElement;
           if (figure) {
-            saveToHistory();
-            setImageSrc(figure, url);
-
-            // Add alignment controls
-            let controls = figure.querySelector('.cb-image-controls');
-            if (!controls) {
-              controls = document.createElement('div');
-              controls.className = 'cb-image-controls';
-              controls.innerHTML = `
-                <button type="button" class="cb-image-align" data-align="left" title="Align left">
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                    <line x1="17" x2="3" y1="10" y2="10"/><line x1="21" x2="3" y1="6" y2="6"/><line x1="21" x2="3" y1="14" y2="14"/><line x1="17" x2="3" y1="18" y2="18"/>
-                  </svg>
-                </button>
-                <button type="button" class="cb-image-align" data-align="center" title="Align center">
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                    <line x1="18" x2="6" y1="10" y2="10"/><line x1="21" x2="3" y1="6" y2="6"/><line x1="21" x2="3" y1="14" y2="14"/><line x1="18" x2="6" y1="18" y2="18"/>
-                  </svg>
-                </button>
-                <button type="button" class="cb-image-align" data-align="right" title="Align right">
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                    <line x1="21" x2="7" y1="10" y2="10"/><line x1="21" x2="3" y1="6" y2="6"/><line x1="21" x2="3" y1="14" y2="14"/><line x1="21" x2="7" y1="18" y2="18"/>
-                  </svg>
-                </button>
-                <span class="cb-image-controls-divider"></span>
-                <button type="button" class="cb-image-crop" data-action="crop" title="Crop image">
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                    <path d="M6 2v14a2 2 0 0 0 2 2h14"/><path d="M18 22V8a2 2 0 0 0-2-2H2"/>
-                  </svg>
-                </button>
-              `;
-              const caption = figure.querySelector('figcaption');
-              // Ensure caption is a direct child before using insertBefore
-              if (caption && caption.parentNode === figure) {
-                figure.insertBefore(controls, caption);
-              } else {
-                figure.appendChild(controls);
-              }
-            }
-
+            const applied = setImageSrc(figure, url);
+            if (!applied) return;
+            saveToHistoryImmediate();
+            addBlockImageControls(figure);
             emitChange();
           }
         }
@@ -2226,7 +1867,7 @@ const AuthorlyEditorInner: React.ForwardRefRenderFunction<
       const target = e.target as HTMLElement;
       const tag = target.tagName;
 
-      // Native inputs handle their own paste — leave them alone
+      // Native inputs handle their own paste â€” leave them alone
       if (tag === 'INPUT' || tag === 'TEXTAREA') return;
 
       // For every other element (contenteditable li, td, div, etc.)
@@ -2238,7 +1879,7 @@ const AuthorlyEditorInner: React.ForwardRefRenderFunction<
     const handleClickCallout = (e: Event) => {
       const target = e.target as HTMLElement;
 
-      // Click on a type option button — change type and close dropdown
+      // Click on a type option button â€” change type and close dropdown
       const typeButton = target.closest('.cb-callout-type-selector button[data-type]') as HTMLElement;
       if (typeButton) {
         e.preventDefault();
@@ -2258,7 +1899,7 @@ const AuthorlyEditorInner: React.ForwardRefRenderFunction<
         return;
       }
 
-      // Click on the icon — toggle dropdown open/closed
+      // Click on the icon â€” toggle dropdown open/closed
       const iconEl = target.closest('.cb-callout-icon') as HTMLElement;
       if (iconEl) {
         e.preventDefault();
@@ -2278,7 +1919,7 @@ const AuthorlyEditorInner: React.ForwardRefRenderFunction<
         return;
       }
 
-      // Click anywhere outside an open dropdown — close all
+      // Click anywhere outside an open dropdown â€” close all
       const openDropdowns = container.querySelectorAll('.cb-callout-icon-container.cb-dropdown-open');
       if (openDropdowns.length > 0 && !target.closest('.cb-callout-icon-container')) {
         openDropdowns.forEach(el => el.classList.remove('cb-dropdown-open'));
@@ -2291,9 +1932,8 @@ const AuthorlyEditorInner: React.ForwardRefRenderFunction<
     container.addEventListener('click', handleClickMain);
     container.addEventListener('keydown', handleKeydown);
     container.addEventListener('click', handleClickCallout);
-    container.addEventListener('paste', handleInputPaste, true); // Use capture phase to intercept paste before it bubbles
+    container.addEventListener('paste', handleInputPaste, true);
 
-    // CRITICAL FIX: Cleanup function to remove all event listeners
     return () => {
       if (container) {
         container.removeEventListener('change', handleChange);
@@ -2304,7 +1944,7 @@ const AuthorlyEditorInner: React.ForwardRefRenderFunction<
         container.removeEventListener('paste', handleInputPaste, true);
       }
     };
-  }, [handleImageUpload, saveToHistory, saveToHistoryImmediate, emitChange, setExcalidrawModal]);
+  }, [handleImageUpload, saveToHistory, saveToHistoryImmediate, emitChange, setExcalidrawModal, deleteBlockById]);
 
   // Handle image resize
   useEffect(() => {
@@ -2339,10 +1979,11 @@ const AuthorlyEditorInner: React.ForwardRefRenderFunction<
       startWidth = currentImg.offsetWidth;
 
       currentWrapper.classList.add('resizing');
-      document.body.style.cursor = handle.style.cursor || 'se-resize';
+      const computedCursor = typeof getComputedStyle === 'function' ? getComputedStyle(handle).cursor : '';
+      document.body.style.cursor = handle.style.cursor || computedCursor || 'se-resize';
       document.body.style.userSelect = 'none';
 
-      saveToHistory();
+      saveToHistoryImmediate();
     };
 
     // CRITICAL FIX (Bug #28): Improved RAF throttling - store latest event and process in next frame
@@ -2438,29 +2079,24 @@ const AuthorlyEditorInner: React.ForwardRefRenderFunction<
     // Handle drag handle clicks for multi-selection
     const dragHandle = target.closest('.cb-block-drag');
     if (dragHandle) {
-      console.log('🖱️ Drag handle clicked, shiftKey:', e.shiftKey);
 
       const block = target.closest('.cb-block') as HTMLElement;
       const blockId = block?.getAttribute('data-block-id');
       if (!blockId) return;
 
-      console.log('📦 Block ID:', blockId);
 
       // Shift+Click for multi-selection
       if (e.shiftKey) {
         e.preventDefault();
         e.stopPropagation();
 
-        console.log('✅ Shift+Click detected, toggling selection');
 
         setSelectedBlockIds(prev => {
           const newSet = new Set(prev);
           if (newSet.has(blockId)) {
             newSet.delete(blockId);
-            console.log('➖ Removed from selection, new size:', newSet.size);
           } else {
             newSet.add(blockId);
-            console.log('➕ Added to selection, new size:', newSet.size);
           }
           // HIGH-PRIORITY FIX (Bug #4): Synchronize ref immediately to prevent race conditions
           // Update ref in the same synchronous block to ensure drag operations use correct data
@@ -2470,7 +2106,6 @@ const AuthorlyEditorInner: React.ForwardRefRenderFunction<
       } else {
         // Clear selection on regular click
         if (selectedBlockIds.size > 0) {
-          console.log('🧹 Clearing selection');
           const emptySet = new Set<string>();
           selectedBlockIdsRef.current = emptySet; // HIGH-PRIORITY FIX (Bug #4): Sync ref immediately
           setSelectedBlockIds(emptySet);
@@ -2493,7 +2128,6 @@ const AuthorlyEditorInner: React.ForwardRefRenderFunction<
         return;
       }
 
-      console.log('🎯 Clicked on non-editable block:', blockType);
 
       if (e.shiftKey && blockId) {
         // Shift+Click: toggle selection
@@ -2521,7 +2155,6 @@ const AuthorlyEditorInner: React.ForwardRefRenderFunction<
     } else {
       // Clear selection on regular click in editable blocks
       if (selectedBlockIds.size > 0 && !e.shiftKey) {
-        console.log('🧹 Clearing selection');
         const emptySet = new Set<string>();
         selectedBlockIdsRef.current = emptySet; // HIGH-PRIORITY FIX (Bug #4): Sync ref immediately
         setSelectedBlockIds(emptySet);
@@ -2531,6 +2164,7 @@ const AuthorlyEditorInner: React.ForwardRefRenderFunction<
 
   // Handle block control clicks
   const handleBlockControlClick = useCallback((e: React.MouseEvent) => {
+    if (readOnly) return;
     const target = e.target as HTMLElement;
     const button = target.closest('[data-action]') as HTMLElement;
     if (!button) return;
@@ -2651,7 +2285,7 @@ const AuthorlyEditorInner: React.ForwardRefRenderFunction<
         break;
       }
     }
-  }, [deleteBlockById, moveBlock, saveToHistoryImmediate, emitChange]);
+  }, [readOnly, deleteBlockById, moveBlock, saveToHistoryImmediate, emitChange, createBlockWithControls, updateState]);
 
   // Handle keyboard events
   const handleKeyDown = useCallback((e: React.KeyboardEvent) => {
@@ -2665,7 +2299,6 @@ const AuthorlyEditorInner: React.ForwardRefRenderFunction<
       // Delete selected blocks
       if (e.key === 'Backspace' || e.key === 'Delete') {
         e.preventDefault();
-        console.log('🗑️ Deleting', selectedBlockIds.size, 'selected blocks');
         saveToHistoryImmediate();
 
         // Get the first selected block to know where to place the replacement paragraph
@@ -2711,18 +2344,14 @@ const AuthorlyEditorInner: React.ForwardRefRenderFunction<
       // Duplicate selected blocks (Ctrl+D)
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'd') {
         e.preventDefault();
-        console.log('📋 Duplicating', selectedBlockIds.size, 'selected blocks');
         saveToHistoryImmediate();
 
         const allBlocks = Array.from(contentRef.current?.querySelectorAll('.cb-block') || []);
         const selectedBlocks = allBlocks.filter(b => selectedBlockIds.has(b.getAttribute('data-block-id') || ''));
 
-        // Clone each selected block
+        // Clone each selected block with regenerated outer & inner IDs
         selectedBlocks.forEach(block => {
-          const clone = block.cloneNode(true) as HTMLElement;
-          // Generate new block ID for the clone using generateId for better uniqueness
-          clone.setAttribute('data-block-id', generateId());
-          block.after(clone);
+          duplicateDomBlock(block as HTMLElement);
         });
 
         const emptySet = new Set<string>();
@@ -2744,18 +2373,32 @@ const AuthorlyEditorInner: React.ForwardRefRenderFunction<
       switch (e.key.toLowerCase()) {
         case 'b':
           e.preventDefault();
-          document.execCommand('bold');
+          if (contentRef.current) toggleDomBold(contentRef.current);
           emitChange();
+          saveToHistory();
           return;
         case 'i':
           e.preventDefault();
-          document.execCommand('italic');
+          if (contentRef.current) toggleDomItalic(contentRef.current);
           emitChange();
+          saveToHistory();
           return;
         case 'u':
           e.preventDefault();
-          document.execCommand('underline');
+          if (contentRef.current) toggleDomUnderline(contentRef.current);
           emitChange();
+          saveToHistory();
+          return;
+        case 'k':
+          e.preventDefault();
+          if (contentRef.current) {
+            const url = window.prompt('Enter link URL:', 'https://');
+            if (url && url.trim()) {
+              saveToHistoryImmediate();
+              insertDomLink(contentRef.current, url.trim());
+              emitChange();
+            }
+          }
           return;
         case 'a': {
           // Two-level selection: first press selects current block, second selects all
@@ -2799,7 +2442,10 @@ const AuthorlyEditorInner: React.ForwardRefRenderFunction<
         }
         case 's':
           e.preventDefault();
-          if (onSave) onSave(getHTML());
+          if (onSave) {
+            onSave(getHTML());
+            setLastSaved(new Date());
+          }
           return;
         case 'z':
           e.preventDefault();
@@ -2818,22 +2464,7 @@ const AuthorlyEditorInner: React.ForwardRefRenderFunction<
         case '3':
           if (blockId) {
             e.preventDefault();
-            // Transform to heading
-            saveToHistoryImmediate(); // Use immediate save for block type transformation
-            const level = parseInt(e.key);
-            const content = target.innerHTML;
-            const wrapper = block;
-            wrapper.setAttribute('data-block-type', 'heading');
-            const contentDiv = wrapper.querySelector('.cb-block-content');
-            if (contentDiv) {
-              contentDiv.innerHTML = `<h${level} class="cb-heading cb-h${level}" contenteditable="true">${content}</h${level}>`;
-              const newEl = contentDiv.querySelector('[contenteditable]') as HTMLElement;
-              if (newEl) {
-                newEl.focus();
-                moveCursorToEnd(newEl);
-              }
-            }
-            emitChange();
+            transformBlockType(blockId, 'heading', { level: parseInt(e.key, 10) });
           }
           return;
       }
@@ -2969,7 +2600,6 @@ const AuthorlyEditorInner: React.ForwardRefRenderFunction<
             // CRITICAL FIX: Add both nested-list class AND the specific list type class for proper CSS styling
             nestedList.className = `cb-list cb-nested-list cb-${blockType}`;
             prevSibling.appendChild(nestedList);
-            console.log(`📝 Created nested list (Tab indent) with classes: "${nestedList.className}" for blockType: ${blockType}`);
           }
 
           // Move current item to nested list
@@ -3093,7 +2723,6 @@ const AuthorlyEditorInner: React.ForwardRefRenderFunction<
         // CRITICAL FIX: Add both nested-list class AND the specific list type class for proper CSS styling
         nestedList.className = `cb-list cb-nested-list cb-${blockType}`;
         li.appendChild(nestedList);
-        console.log(`📝 Created nested list (Shift+Enter) with classes: "${nestedList.className}" for blockType: ${blockType}`);
       }
 
       // Create new list item
@@ -3300,7 +2929,7 @@ const AuthorlyEditorInner: React.ForwardRefRenderFunction<
           const contentSpan = document.createElement('span');
           contentSpan.className = 'cb-checklist-content';
           contentSpan.setAttribute('contenteditable', 'true');
-          contentSpan.innerHTML = afterContent;
+          safeSetInnerHTML(contentSpan, afterContent);
 
           wrapper.appendChild(checkbox);
           wrapper.appendChild(contentSpan);
@@ -3311,7 +2940,7 @@ const AuthorlyEditorInner: React.ForwardRefRenderFunction<
           moveCursorToStart(contentSpan);
         } else {
           newLi.setAttribute('contenteditable', 'true');
-          newLi.innerHTML = afterContent;
+          safeSetInnerHTML(newLi, afterContent);
 
           li.after(newLi);
           newLi.focus();
@@ -3478,7 +3107,7 @@ const AuthorlyEditorInner: React.ForwardRefRenderFunction<
           const currentContent = target.innerHTML;
 
           if (prevEditable && currentContent) {
-            prevEditable.innerHTML += currentContent;
+            safeSetInnerHTML(prevEditable, prevEditable.innerHTML + currentContent);
           }
 
           if (prevEditable) {
@@ -3583,14 +3212,12 @@ const AuthorlyEditorInner: React.ForwardRefRenderFunction<
                 if (parentEditable) {
                   parentEditable.focus();
                   moveCursorToEnd(parentEditable);
-                  console.log('🔼 Arrow Up: Moved to parent list item from nested list');
                 }
               }
               return;
             } else {
               // We're at the first item of the main list - navigate to previous block
               e.preventDefault();
-              console.log('🔼 Arrow Up: Navigating away from first list item to previous block');
               const prevBlock = block?.previousElementSibling as HTMLElement;
               if (prevBlock && prevBlock.classList.contains('cb-block')) {
                 const prevEditable = prevBlock.querySelector('[contenteditable="true"]') as HTMLElement;
@@ -3622,7 +3249,6 @@ const AuthorlyEditorInner: React.ForwardRefRenderFunction<
                 if (lastNestedEditable) {
                   lastNestedEditable.focus();
                   moveCursorToEnd(lastNestedEditable);
-                  console.log('🔼 Arrow Up: Moved to last nested item of previous sibling');
                   return;
                 }
               }
@@ -3636,7 +3262,6 @@ const AuthorlyEditorInner: React.ForwardRefRenderFunction<
             if (prevEditableElement) {
               prevEditableElement.focus();
               moveCursorToEnd(prevEditableElement);
-              console.log('🔼 Arrow Up: Moved to previous list item at same level (', currentIndex, '->', currentIndex - 1, ')');
             }
             return;
           }
@@ -3703,7 +3328,6 @@ const AuthorlyEditorInner: React.ForwardRefRenderFunction<
               if (nestedEditable) {
                 nestedEditable.focus();
                 moveCursorToStart(nestedEditable);
-                console.log('🔽 Arrow Down: Moved to first nested list item');
               }
               return;
             }
@@ -3721,7 +3345,6 @@ const AuthorlyEditorInner: React.ForwardRefRenderFunction<
             if (nextEditableElement) {
               nextEditableElement.focus();
               moveCursorToStart(nextEditableElement);
-              console.log('🔽 Arrow Down: Moved to next list item at same level (', currentIndex, '->', currentIndex + 1, ')');
             }
             return;
           } else {
@@ -3749,13 +3372,11 @@ const AuthorlyEditorInner: React.ForwardRefRenderFunction<
                   if (nextParentEditable) {
                     nextParentEditable.focus();
                     moveCursorToStart(nextParentEditable);
-                    console.log('🔽 Arrow Down: Moved to next item at parent level');
                   }
                   return;
                 } else {
                   // We're at the last nested item of the last parent item
                   // Try to navigate up further or exit the list
-                  console.log('🔽 Arrow Down: At last nested item, checking for higher parent level');
                   // For now, just stay here (could be enhanced to go up multiple levels)
                   return;
                 }
@@ -3764,7 +3385,6 @@ const AuthorlyEditorInner: React.ForwardRefRenderFunction<
             } else {
               // We're at the last item of the main list - navigate to next block
               e.preventDefault();
-              console.log('🔽 Arrow Down: Navigating away from last list item to next block');
               const nextBlock = block?.nextElementSibling as HTMLElement;
               if (nextBlock && nextBlock.classList.contains('cb-block')) {
                 const nextEditable = nextBlock.querySelector('[contenteditable="true"]') as HTMLElement;
@@ -3792,7 +3412,7 @@ const AuthorlyEditorInner: React.ForwardRefRenderFunction<
       }
     }
   }, [
-    readOnly, showBlockMenu, selectedBlockIds, saveToHistoryImmediate, createBlockWithControls,
+    readOnly, showBlockMenu, selectedBlockIds, saveToHistory, saveToHistoryImmediate, createBlockWithControls,
     updateState, emitChange, insertBlockAfter, deleteBlockById, transformBlockType,
     handleUndo, handleRedo, onSave, getHTML
   ]);
@@ -3801,175 +3421,11 @@ const AuthorlyEditorInner: React.ForwardRefRenderFunction<
    * Apply hashtag styling to text content
    * Detects #word patterns (no spaces allowed) and wraps them in styled spans
    */
-  const applyHashtagStyling = useCallback((element: HTMLElement) => {
-    if (!element || element.getAttribute('contenteditable') !== 'true') return;
-
-    // Save cursor position before modification
-    const selection = window.getSelection();
-    if (!selection || !selection.rangeCount) return;
-
-    const range = selection.getRangeAt(0);
-    const cursorNode = range.startContainer;
-    const cursorOffset = range.startOffset;
-
-    // Track the position relative to the element
-    let charCount = 0;
-    let savedOffset = -1;
-
-    const countCharsBeforeCursor = (node: Node): boolean => {
-      if (node === cursorNode) {
-        savedOffset = charCount + cursorOffset;
-        return true;
-      }
-
-      if (node.nodeType === Node.TEXT_NODE) {
-        charCount += node.textContent?.length || 0;
-      } else if (node.nodeType === Node.ELEMENT_NODE) {
-        // For hashtag spans, count their text content
-        if (node instanceof HTMLElement && node.classList.contains('cb-hashtag')) {
-          charCount += node.textContent?.length || 0;
-          return false;
-        }
-        // Recurse into children
-        for (let i = 0; i < node.childNodes.length; i++) {
-          if (countCharsBeforeCursor(node.childNodes[i])) {
-            return true;
-          }
-        }
-      }
-
-      return false;
-    };
-
-    countCharsBeforeCursor(element);
-
-    // Get plain text content (excluding existing hashtag spans)
-    const getText = (node: Node): string => {
-      if (node.nodeType === Node.TEXT_NODE) {
-        return node.textContent || '';
-      }
-      if (node.nodeType === Node.ELEMENT_NODE) {
-        const el = node as HTMLElement;
-        // Skip code, links, and existing hashtags
-        if (el.tagName === 'CODE' || el.tagName === 'A' || el.classList.contains('cb-hashtag')) {
-          return el.textContent || '';
-        }
-        let text = '';
-        for (let i = 0; i < node.childNodes.length; i++) {
-          text += getText(node.childNodes[i]);
-        }
-        return text;
-      }
-      return '';
-    };
-
-    const plainText = getText(element);
-
-    // Match hashtags: # followed by alphanumeric/underscore characters (no spaces)
-    // Hashtag ends at space, punctuation, or end of string
-    const hashtagRegex = /#[\w\d_]+(?=\s|[.,!?;:]|$)/g;
-    const matches = Array.from(plainText.matchAll(hashtagRegex));
-
-    if (matches.length === 0) {
-      // No hashtags found, remove any existing hashtag styling
-      const existingHashtags = element.querySelectorAll('.cb-hashtag');
-      existingHashtags.forEach(hashtagSpan => {
-        const text = document.createTextNode(hashtagSpan.textContent || '');
-        hashtagSpan.parentNode?.replaceChild(text, hashtagSpan);
-      });
-      return;
-    }
-
-    // Build new HTML with hashtag spans
-    const fragments: (string | HTMLElement)[] = [];
-    let lastIndex = 0;
-
-    matches.forEach(match => {
-      const matchText = match[0];
-      const index = match.index!;
-
-      // Add text before hashtag
-      if (index > lastIndex) {
-        fragments.push(plainText.substring(lastIndex, index));
-      }
-
-      // Create hashtag span
-      const hashtagSpan = document.createElement('span');
-      hashtagSpan.className = 'cb-hashtag';
-      hashtagSpan.textContent = matchText;
-      fragments.push(hashtagSpan);
-
-      lastIndex = index + matchText.length;
-    });
-
-    // Add remaining text
-    if (lastIndex < plainText.length) {
-      fragments.push(plainText.substring(lastIndex));
-    }
-
-    // Clear element and append fragments
-    element.innerHTML = '';
-    fragments.forEach(fragment => {
-      if (typeof fragment === 'string') {
-        element.appendChild(document.createTextNode(fragment));
-      } else {
-        element.appendChild(fragment);
-      }
-    });
-
-    // Restore cursor position
-    if (savedOffset >= 0) {
-      try {
-        let currentOffset = 0;
-        let targetNode: Node | null = null;
-        let targetOffset = 0;
-
-        const findCursorPosition = (node: Node): boolean => {
-          if (node.nodeType === Node.TEXT_NODE) {
-            const nodeLength = node.textContent?.length || 0;
-            if (currentOffset + nodeLength >= savedOffset) {
-              targetNode = node;
-              targetOffset = savedOffset - currentOffset;
-              return true;
-            }
-            currentOffset += nodeLength;
-          } else if (node.nodeType === Node.ELEMENT_NODE) {
-            if (node instanceof HTMLElement && node.classList.contains('cb-hashtag')) {
-              const nodeLength = node.textContent?.length || 0;
-              if (currentOffset + nodeLength >= savedOffset) {
-                // Place cursor after the hashtag span
-                targetNode = node.nextSibling || node.parentNode;
-                targetOffset = 0;
-                return true;
-              }
-              currentOffset += nodeLength;
-              return false;
-            }
-
-            for (let i = 0; i < node.childNodes.length; i++) {
-              if (findCursorPosition(node.childNodes[i])) {
-                return true;
-              }
-            }
-          }
-          return false;
-        };
-
-        if (findCursorPosition(element) && targetNode) {
-          const newRange = document.createRange();
-          newRange.setStart(targetNode, targetOffset);
-          newRange.collapse(true);
-          selection.removeAllRanges();
-          selection.addRange(newRange);
-        }
-      } catch (error) {
-        console.warn('Failed to restore cursor:', error);
-      }
-    }
-  }, []);
+  // applyHashtagStyling is imported from ../inline/hashtag
 
   // Handle input
   const handleInput = useCallback((e?: React.FormEvent<HTMLDivElement>) => {
+    if (readOnly) return;
     // Check for markdown shortcuts
     if (e?.target instanceof HTMLElement) {
       const target = e.target;
@@ -4043,7 +3499,7 @@ const AuthorlyEditorInner: React.ForwardRefRenderFunction<
       // Apply hashtag styling to any block type (after markdown shortcuts are processed)
       if (e?.target instanceof HTMLElement) {
         const target = e.target;
-        applyHashtagStyling(target);
+        applyHashtagStyling(target, contentRef.current);
       }
     }
 
@@ -4064,7 +3520,6 @@ const AuthorlyEditorInner: React.ForwardRefRenderFunction<
       if (selectedBlockIds.size > 0) {
         e.preventDefault();
         e.stopPropagation();
-        console.log('🧹 Escape pressed - clearing selection');
         const emptySet = new Set<string>();
         selectedBlockIdsRef.current = emptySet; // HIGH-PRIORITY FIX (Bug #4): Sync ref immediately
         setSelectedBlockIds(emptySet);
@@ -4088,7 +3543,6 @@ const AuthorlyEditorInner: React.ForwardRefRenderFunction<
           const newSet = new Set(allBlockIds);
           selectedBlockIdsRef.current = newSet; // HIGH-PRIORITY FIX (Bug #4): Sync ref immediately
           setSelectedBlockIds(newSet);
-          console.log('📦 Selected all', allBlockIds.length, 'blocks');
 
           // Focus container to keep keyboard shortcuts active
           if (containerRef.current) {
@@ -4139,7 +3593,6 @@ const AuthorlyEditorInner: React.ForwardRefRenderFunction<
     // 2. Not clicking on a block or drag handle
     // 3. Have blocks currently selected
     if (!e.shiftKey && !clickedBlock && !clickedDragHandle && selectedBlockIds.size > 0) {
-      console.log('🧹 Clearing selection - clicked outside blocks');
       const emptySet = new Set<string>();
       selectedBlockIdsRef.current = emptySet; // HIGH-PRIORITY FIX (Bug #4): Sync ref immediately
       setSelectedBlockIds(emptySet);
@@ -4162,7 +3615,6 @@ const AuthorlyEditorInner: React.ForwardRefRenderFunction<
     // Priority 1: Multi-block selection (via Shift+Click)
     if (selectedBlockIds.size > 0) {
       e.preventDefault();
-      console.log('📋 Copying', selectedBlockIds.size, 'selected blocks');
 
       // Get clean HTML from selected blocks
       const cleanHTML = getCleanSelectionHTML();
@@ -4205,7 +3657,6 @@ const AuthorlyEditorInner: React.ForwardRefRenderFunction<
     // Priority 1: Multi-block selection (via Shift+Click)
     if (selectedBlockIds.size > 0) {
       e.preventDefault();
-      console.log('✂️ Cutting', selectedBlockIds.size, 'selected blocks');
 
       // Get clean HTML from selected blocks
       const cleanHTML = getCleanSelectionHTML();
@@ -4263,12 +3714,12 @@ const AuthorlyEditorInner: React.ForwardRefRenderFunction<
     e.clipboardData.setData('text/html', cleanHTML);
     e.clipboardData.setData('text/plain', plainText);
 
-    // Delete the selection
-    saveToHistoryImmediate(); // Use immediate save (was debounced before - bug!)
-    document.execCommand('delete');
+    // Delete the selection deterministically via DOM Range (zero execCommand)
+    saveToHistoryImmediate();
+    range.deleteContents();
     updateState();
     emitChange();
-  }, [selectedBlockIds, getCleanSelectionHTML, saveToHistory, saveToHistoryImmediate, updateState, emitChange, createBlockWithControls]);
+  }, [readOnly, selectedBlockIds, getCleanSelectionHTML, saveToHistoryImmediate, updateState, emitChange, createBlockWithControls]);
 
   /**
    * Handle paste - create proper blocks instead of merging into one
@@ -4280,16 +3731,8 @@ const AuthorlyEditorInner: React.ForwardRefRenderFunction<
     // Allow default paste behavior for input fields (like image URL input, video URL input, etc.)
     const target = e.target as HTMLElement;
 
-    console.log('🔍 PASTE EVENT DEBUG:', {
-      tagName: target.tagName,
-      className: target.className,
-      isInput: target.tagName === 'INPUT',
-      isTextarea: target.tagName === 'TEXTAREA',
-    });
-
     // Check if pasting into an input or textarea element
     if (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA') {
-      console.log('✅ Allowing paste in input field:', target.className);
       // DO NOT call preventDefault - let browser handle it
       return;
     }
@@ -4317,7 +3760,6 @@ const AuthorlyEditorInner: React.ForwardRefRenderFunction<
       return;
     }
 
-    console.log('🚫 Preventing default paste (not an input field)');
     e.preventDefault();
     saveToHistoryImmediate(); // Use immediate save for paste operation
 
@@ -4326,18 +3768,17 @@ const AuthorlyEditorInner: React.ForwardRefRenderFunction<
 
     if (!html && !plainText) return;
 
-    console.log('📥 Pasting content, HTML length:', html.length, 'blocks selected:', selectedBlockIds.size);
 
-    // Parse the pasted HTML — sanitize it first to strip Word/Google Docs junk
+    // Parse the pasted HTML - sanitize it first to strip Word/Google Docs junk
     const tempDiv = document.createElement('div');
     if (html) {
       tempDiv.innerHTML = sanitizePaste(e.clipboardData);
     } else {
-      // No HTML — convert plain text to paragraphs
+      // No HTML - convert plain text to paragraphs
       tempDiv.innerHTML = convertPlainTextToHtml(plainText);
     }
 
-    // Collect only TOP-LEVEL block elements — not nested ones (e.g. <ul> inside <li>).
+    // Collect only TOP-LEVEL block elements - not nested ones (e.g. <ul> inside <li>).
     // Strategy: query all candidate blocks, then keep only those whose closest block
     // ancestor inside tempDiv is tempDiv itself (i.e. they are direct children at the top level,
     // or at least not nested inside another matched block element).
@@ -4348,14 +3789,14 @@ const AuthorlyEditorInner: React.ForwardRefRenderFunction<
     const pastedBlocks = allCandidates.filter(el => {
       let parent = el.parentElement;
       while (parent && parent !== tempDiv) {
-        if (parent.matches(BLOCK_SELECTOR)) return false; // nested — skip
+        if (parent.matches(BLOCK_SELECTOR)) return false; // nested â€” skip
         parent = parent.parentElement;
       }
       return true;
     });
 
     if (pastedBlocks.length > 0) {
-      // Determine where to insert — after the currently focused block
+      // Determine where to insert â€” after the currently focused block
       const currentBlock = document.activeElement?.closest('.cb-block') as HTMLElement;
       const currentBlockId = currentBlock?.getAttribute('data-block-id');
 
@@ -4387,19 +3828,36 @@ const AuthorlyEditorInner: React.ForwardRefRenderFunction<
         setSelectedBlockIds(new Set());
       }
     } else {
-      // No block-level structure found — treat as inline content
-      // Insert sanitized HTML at the cursor position
+      // No block-level structure found - insert sanitized inline content via DOM Range (zero execCommand)
       const cleanHtml = tempDiv.innerHTML.trim();
-      if (cleanHtml) {
-        document.execCommand('insertHTML', false, cleanHtml);
-      } else if (plainText) {
-        document.execCommand('insertText', false, plainText);
+      const selection = window.getSelection();
+      if (selection && selection.rangeCount > 0) {
+        const range = selection.getRangeAt(0);
+        if (contentRef.current?.contains(range.commonAncestorContainer)) {
+          range.deleteContents();
+          let lastNode: Node | null = null;
+          if (cleanHtml) {
+            const frag = range.createContextualFragment(cleanHtml);
+            lastNode = frag.lastChild;
+            range.insertNode(frag);
+          } else if (plainText) {
+            const textNode = document.createTextNode(plainText);
+            lastNode = textNode;
+            range.insertNode(textNode);
+          }
+          if (lastNode) {
+            range.setStartAfter(lastNode);
+            range.collapse(true);
+            selection.removeAllRanges();
+            selection.addRange(range);
+          }
+        }
       }
     }
 
     updateState();
     emitChange();
-  }, [readOnly, selectedBlockIds, saveToHistoryImmediate, insertBlockAfter, deleteBlockById, detectBlockType, extractBlockData, updateState, emitChange]);
+  }, [readOnly, selectedBlockIds, saveToHistoryImmediate, insertBlockAfter, deleteBlockById, updateState, emitChange]);
 
   // Handle focus
   const handleFocus = useCallback((e: React.FocusEvent) => {
@@ -4431,30 +3889,8 @@ const AuthorlyEditorInner: React.ForwardRefRenderFunction<
         if (!selection || !selection.rangeCount) return;
 
         const range = selection.getRangeAt(0);
-        const today = new Date();
-
-        // Format date function (same as Toolbar)
-        const formatDate = (date: Date): string => {
-          const days = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-          const months = [
-            'January', 'February', 'March', 'April', 'May', 'June',
-            'July', 'August', 'September', 'October', 'November', 'December'
-          ];
-
-          const dayName = days[date.getDay()];
-          const day = date.getDate();
-          const monthName = months[date.getMonth()];
-          const year = date.getFullYear();
-
-          return `${dayName}, ${day} ${monthName} ${year}`;
-        };
-
-        // Create date span element
-        const dateSpan = document.createElement('span');
-        dateSpan.className = 'cb-date-inline';
-        dateSpan.setAttribute('data-date', today.toISOString());
-        dateSpan.setAttribute('contenteditable', 'false');
-        dateSpan.textContent = formatDate(today);
+        const dateSpan = createInlineDateElement(new Date(), 'medium');
+        if (!dateSpan) return;
 
         // If we have an active block, make sure we insert into its editable area
         if (activeBlockId) {
@@ -4496,6 +3932,9 @@ const AuthorlyEditorInner: React.ForwardRefRenderFunction<
           selection.addRange(range);
         }
       }
+      saveToHistoryImmediate();
+      updateState();
+      emitChange();
       return;
     }
 
@@ -4531,6 +3970,23 @@ const AuthorlyEditorInner: React.ForwardRefRenderFunction<
     _setHoveredBlockId(null);
   }, []);
 
+  // Enforce readOnly on all editable descendants inside contentRef
+  useEffect(() => {
+    const root = contentRef.current;
+    if (!root) return;
+    root.querySelectorAll('[contenteditable]').forEach((el) => {
+      if (readOnly) {
+        if (el.getAttribute('contenteditable') === 'true') {
+          el.setAttribute('data-prev-editable', 'true');
+          el.setAttribute('contenteditable', 'false');
+        }
+      } else if (el.getAttribute('data-prev-editable') === 'true') {
+        el.setAttribute('contenteditable', 'true');
+        el.removeAttribute('data-prev-editable');
+      }
+    });
+  }, [readOnly]);
+
   // MEDIUM-PRIORITY FIX (Bug #3): Cleanup debounced function on unmount to prevent memory leaks
   // Cancel any pending debounced saves when component unmounts
   useEffect(() => {
@@ -4557,7 +4013,18 @@ const AuthorlyEditorInner: React.ForwardRefRenderFunction<
       onClick={handleContainerClick}
     >
       {showToolbar && toolbarPosition === 'top' && editorInstance && (
-        <Toolbar editor={editorInstance} darkMode={darkMode} />
+        <Toolbar
+          editor={editorInstance}
+          darkMode={darkMode}
+          inlineFormats={inlineFormats}
+          enabledBlocks={enabledBlocks}
+          readOnly={readOnly}
+          onContentMutate={(op) => {
+            saveToHistoryImmediateRef.current?.(op);
+            updateState();
+            emitChange();
+          }}
+        />
       )}
 
       <div
@@ -4584,40 +4051,70 @@ const AuthorlyEditorInner: React.ForwardRefRenderFunction<
       />
 
       {showToolbar && toolbarPosition === 'bottom' && editorInstance && (
-        <Toolbar editor={editorInstance} darkMode={darkMode} />
+        <Toolbar
+          editor={editorInstance}
+          darkMode={darkMode}
+          inlineFormats={inlineFormats}
+          enabledBlocks={enabledBlocks}
+          readOnly={readOnly}
+          onContentMutate={(op) => {
+            saveToHistoryImmediateRef.current?.(op);
+            updateState();
+            emitChange();
+          }}
+        />
       )}
 
       {showBlockMenu && editorInstance && (
         <BlockMenu
           editor={editorInstance}
           position={blockMenuPosition}
+          enabledBlocks={enabledBlocks}
+          darkMode={darkMode}
           onSelect={handleBlockMenuSelect}
           onClose={() => setShowBlockMenu(false)}
         />
       )}
 
-      <StatusBar
-        wordCount={editorState.wordCount}
-        charCount={editorState.charCount}
-        readingTime={calculateReadingTime(editorState.wordCount)}
-        selectedBlockCount={selectedBlockIds.size}
-        darkMode={darkMode}
-      />
-
-      {/* Contextual Selection Toolbar */}
-      {editorInstance && (
-        <SelectionToolbar editor={editorInstance} darkMode={darkMode} />
+      {showStatusBar && (
+        <StatusBar
+          wordCount={editorState.wordCount}
+          charCount={editorState.charCount}
+          readingTime={calculateReadingTime(editorState.wordCount)}
+          lastSaved={lastSaved}
+          selectedBlockCount={selectedBlockIds.size}
+          darkMode={darkMode}
+        />
       )}
 
-      {/* Excalidraw Modal */}
-      <ExcalidrawModal
-        isOpen={excalidrawModal.isOpen}
-        onClose={handleExcalidrawClose}
-        onSave={handleExcalidrawSave}
-        initialElements={excalidrawModal.initialElements}
-        initialAppState={excalidrawModal.initialAppState}
-        darkMode={darkMode}
-      />
+      {/* Contextual Selection Toolbar (also auto-enabled when toolbarPosition === 'floating') */}
+      {editorInstance && !readOnly && (showToolbar || toolbarPosition === 'floating') && (
+        <SelectionToolbar
+          editor={editorInstance}
+          darkMode={darkMode}
+          readOnly={readOnly}
+          inlineFormats={inlineFormats}
+          onContentMutate={(op) => {
+            saveToHistoryImmediateRef.current?.(op);
+            updateState();
+            emitChange();
+          }}
+        />
+      )}
+
+      {/* Excalidraw Modal (lazy-loaded only when opened) */}
+      {excalidrawModal.isOpen && (
+        <Suspense fallback={null}>
+          <LazyExcalidrawModal
+            isOpen={excalidrawModal.isOpen}
+            onClose={handleExcalidrawClose}
+            onSave={handleExcalidrawSave}
+            initialElements={excalidrawModal.initialElements}
+            initialAppState={excalidrawModal.initialAppState}
+            darkMode={darkMode}
+          />
+        </Suspense>
+      )}
     </div>
   );
 };
