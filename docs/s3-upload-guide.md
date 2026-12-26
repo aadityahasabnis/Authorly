@@ -44,29 +44,57 @@ aws s3 mb s3://my-authorly-images --region us-east-1
 **Example (Next.js)**:
 ```typescript
 // app/api/s3/presigned-url/route.ts
+import { randomUUID } from 'node:crypto';
 import { S3Client, PutObjectCommand } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 
 const s3 = new S3Client({
   region: process.env.AWS_REGION!,
+  // In production, prefer IAM roles/Workload Identity over static keys.
   credentials: {
     accessKeyId: process.env.AWS_ACCESS_KEY_ID!,
     secretAccessKey: process.env.AWS_SECRET_ACCESS_KEY!,
   },
 });
 
+const ALLOWED_IMAGE_TYPES: Record<string, string> = {
+  'image/jpeg': 'jpg',
+  'image/png': 'png',
+  'image/gif': 'gif',
+  'image/webp': 'webp',
+};
+const MAX_UPLOAD_BYTES = 10 * 1024 * 1024; // 10 MB
+
 export async function POST(req: Request) {
-  const { fileName, fileType, bucket, region, key } = await req.json();
+  // 1. Enforce authentication & authorization before issuing upload URLs
+  // const session = await getSession(req);
+  // if (!session) return Response.json({ error: 'Unauthorized' }, { status: 401 });
+
+  const { fileType, fileSize } = await req.json();
+
+  // 2. Validate content type and size server-side (never trust client-supplied bucket/key)
+  const ext = ALLOWED_IMAGE_TYPES[fileType];
+  if (!ext) {
+    return Response.json({ error: 'Unsupported file type' }, { status: 400 });
+  }
+  if (typeof fileSize === 'number' && (fileSize <= 0 || fileSize > MAX_UPLOAD_BYTES)) {
+    return Response.json({ error: 'File exceeds size limit' }, { status: 400 });
+  }
+
+  // 3. Use server-owned bucket, region, and generated key
+  const bucket = process.env.AWS_BUCKET!;
+  const region = process.env.AWS_REGION!;
+  const key = `uploads/${randomUUID()}.${ext}`;
 
   const command = new PutObjectCommand({
     Bucket: bucket,
     Key: key,
     ContentType: fileType,
-    ACL: 'public-read',
+    ContentLength: typeof fileSize === 'number' ? fileSize : undefined,
   });
 
   const presignedUrl = await getSignedUrl(s3, command, {
-    expiresIn: 300, // 5 minutes
+    expiresIn: 300, // Short-lived: 5 minutes
   });
 
   const publicUrl = `https://${bucket}.s3.${region}.amazonaws.com/${key}`;
@@ -83,8 +111,6 @@ import { AuthorlyEditor, createS3Config } from 'authorly-editor';
 const uploadConfig = createS3Config({
   region: 'us-east-1',
   bucket: 'my-authorly-images',
-  accessKeyId: process.env.AWS_ACCESS_KEY_ID!,
-  secretAccessKey: process.env.AWS_SECRET_ACCESS_KEY!,
   apiEndpoint: '/api/s3/presigned-url',    // Your backend endpoint
   cloudFrontDomain: 'd123.cloudfront.net', // Optional CDN
   prefix: 'blog-images',                    // Optional folder
@@ -120,8 +146,6 @@ For faster delivery with CloudFront:
 const config = createS3Config({
   region: 'us-east-1',
   bucket: 'my-bucket',
-  accessKeyId: '...',
-  secretAccessKey: '...',
   cloudFrontDomain: 'd111111abcdef8.cloudfront.net', // Your CloudFront domain
 });
 ```
@@ -138,8 +162,6 @@ If your backend uses a different route:
 const config = createS3Config({
   region: 'us-east-1',
   bucket: 'my-bucket',
-  accessKeyId: '...',
-  secretAccessKey: '...',
   apiEndpoint: '/api/upload/generate-url', // Custom endpoint
 });
 ```
@@ -152,7 +174,7 @@ Common errors and solutions:
 
 | Error | Cause | Solution |
 |-------|-------|----------|
-| `CONFIG_ERROR` | Missing config | Check region, bucket, credentials |
+| `CONFIG_ERROR` | Missing config | Check region and bucket |
 | `NETWORK_ERROR` | Backend failed | Verify endpoint is running |
 | `FILE_TOO_LARGE` | File > limit | Reduce size or increase limit |
 | `INVALID_TYPE` | Wrong file type | Only images allowed |
@@ -162,27 +184,23 @@ Common errors and solutions:
 
 ## Security Best Practices
 
-1. **Never expose AWS credentials in frontend**
-   - Use environment variables
-   - Only in server-side code
-   - Never commit to git
+### Recommended Upload Architecture
 
-2. **Use presigned URLs** (already implemented)
-   - Short expiration (5 minutes)
-   - Backend controls access
-   - No credentials in browser
+1. **Presigned URL Flow (Recommended for S3):**
+   `Browser editor -> application backend -> presigned upload URL -> object storage`
+   - Never pass `accessKeyId` or `secretAccessKey` into browser code or `VITE_*` / `NEXT_PUBLIC_*` environment variables.
+   - Authorly ignores deprecated browser-side `accessKeyId` / `secretAccessKey` fields and will remove them in `1.0.0`.
+   - Keep presigned URLs short-lived (e.g., 5 minutes) and restrict `PutObject` permissions via IAM.
 
-3. **Limit bucket permissions**
-   - Only allow PutObject
-   - Use IAM user with minimal permissions
+2. **Alternative Server-Side Upload Adapter (`createCustomUploadConfig`):**
+   - If you need to inspect file bytes before storing, upload from the browser to your application backend using `createCustomUploadConfig`, validate the file server-side, and upload to S3 from the server.
 
-4. **Validate file types**
-   - Already validated in Authorly
-   - Add server-side validation too
-
-5. **Add rate limiting**
-   - Limit requests to your API endpoint
-   - Prevent abuse
+3. **Server-Side Validation & Authorization (Required):**
+   - **Client-side MIME and size checks in Authorly are UX-only** and can be bypassed by any HTTP client.
+   - Always enforce authentication/authorization on your upload or presign endpoint.
+   - Validate file size, `Content-Type` allowlist, and (when proxied through your server) **file signatures / magic bytes** before storing.
+   - Generate object keys and select the target bucket on the server rather than trusting client-supplied `bucket` or `key` values.
+   - Add rate limiting to your presign/upload endpoint to prevent abuse.
 
 ---
 
@@ -190,7 +208,7 @@ Common errors and solutions:
 
 ```bash
 # 1. Start your backend
-npm run dev
+pnpm run dev
 
 # 2. Test image upload
 # - Open Authorly editor
@@ -228,8 +246,8 @@ npm run dev
 **Next Steps**:
 1. Create S3 bucket with CORS
 2. Create backend API endpoint
-3. Configure Authorly with credentials
+3. Configure Authorly with `apiEndpoint` (never browser-side AWS credentials)
 4. Test upload flow
 
-For easier setup (no backend), use Cloudinary (see `UPLOAD-TESTING.md`).
+For easier setup (no backend), use Cloudinary (see [upload-testing.md](./upload-testing.md)).
 

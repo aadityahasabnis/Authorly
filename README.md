@@ -1,12 +1,8 @@
-<p align="center">
-  <img src="https://raw.githubusercontent.com/lucide-icons/lucide/main/icons/pen-line.svg" width="64" height="64" alt="Authorly" />
-</p>
-
-<h1 align="center">Authorly — Rich Text Editor for Blogs & Publishing</h1>
+<h1 align="center">Authorly — Rich Text Editor for Blogs &amp; Publishing</h1>
 
 <p align="center">
-  <strong>A rich text editor for authors, blogs, and documentation</strong><br>
-  Clean, publish-ready HTML output. Zero bloat.
+  <strong>A DOM-first React rich text editor producing clean, sanitized semantic HTML.</strong><br>
+  Zero proprietary document AST. Optional Excalidraw lazy-loaded on demand.
 </p>
 
 <p align="center">
@@ -14,85 +10,64 @@
   <a href="#quick-start">Quick Start</a> •
   <a href="#components">Components</a> •
   <a href="#api-reference">API</a> •
-  <a href="#examples">Examples</a>
-</p>
-
-<p align="center">
-  <img src="https://img.shields.io/badge/React-17%2B-61dafb?style=flat-square&logo=react" alt="React 17+" />
-  <img src="https://img.shields.io/badge/TypeScript-Ready-3178c6?style=flat-square&logo=typescript" alt="TypeScript" />
-  <a href="https://bundlephobia.com/package/authorly-editor"><img src="https://img.shields.io/bundlephobia/min/authorly-editor?style=flat-square&label=size" alt="Bundle Size" /></a>
-  <a href="https://bundlephobia.com/package/authorly-editor"><img src="https://img.shields.io/bundlephobia/minzip/authorly-editor?style=flat-square&label=gzipped" alt="Gzipped Size" /></a>
-  <img src="https://img.shields.io/badge/License-MIT-yellow?style=flat-square" alt="MIT License" />
+  <a href="#bundle-sizes">Bundle Sizes</a> •
+  <a href="#security">Security</a> •
+  <a href="#contributing">Contributing</a>
 </p>
 
 ---
 
-## Why Authorly?
+## Highlights
 
-| Feature | Authorly | Other Editors |
-|---------|----------|---------------|
-| **Output** | Pure semantic HTML | JSON AST / Custom format |
-| **Dependencies** | React + Lucide + optional Excalidraw | Heavy frameworks |
-| **Bundle size** | ~67KB JS + 115KB CSS gzipped | 600KB+ |
-| **Learning curve** | Minutes | Hours/Days |
-| **Database storage** | Just HTML string | Complex serialization |
-
-```html
-<!-- What you get: Clean, portable HTML ready to publish -->
-<h1>My Article</h1>
-<p>A paragraph with <strong>bold</strong> and <em>italic</em> text.</p>
-<ul>
-  <li>Simple</li>
-  <li>Clean</li>
-  <li>Works everywhere</li>
-</ul>
-```
+- **Semantic HTML output** — store plain HTML strings directly in your database without a JSON AST.
+- **16 built-in `BlockType`s** — paragraphs, headings (`h1`–`h6`), bullet/numbered/checklist lists, quotes, code blocks, images, videos, tables, dividers, callouts, accordions, inline dates, link previews, and lazy-loaded Excalidraw drawings.
+- **Hardened HTML sanitization** — centralized DOMPurify + fail-closed Node SSR tokenizer (`src/serialization/sanitize.ts`) with strict tag, attribute, URL, `srcset`, CSS, and iframe embed allowlists (YouTube, Vimeo, Dailymotion).
+- **Deterministic Range commands** — inline formatting uses DOM `Range` helpers rather than `document.execCommand`.
+- **Cloud image uploads** — Cloudinary, presigned AWS S3 (backend-only credentials; see [docs/s3-upload-guide.md](./docs/s3-upload-guide.md)), and custom upload adapters with `AbortSignal` cancellation.
+- **Read-only renderer & TOC** — `AuthorlyRenderer` (zero inline `<style>` tags for CSP friendliness), SSR-safe `processHtml()`, and `AuthorlyTOC` (with `scrollOffset`, `CSS.escape`, and duplicate heading ID protection).
+- **Design tokens & dark mode** — `--cb-*` custom properties with `--authorly-*` aliases and `.cb-dark` dark mode.
+- **Optional Excalidraw** — `@excalidraw/excalidraw` is declared as an optional peer dependency and dynamically imported only when a drawing modal is opened.
 
 ---
 
-## Features
+## Bundle Sizes
 
-- **Clean HTML Output** - Pure semantic HTML, no proprietary formats
-- **15+ Block Types** - Paragraphs, headings, lists, code, tables, images, videos, callouts, accordions, and more
-- **Cloud Image Uploads** - Built-in support for Cloudinary, AWS S3, and custom handlers
-- **Professional Undo/Redo** - Reliable history management with cursor restoration
-- **Dark Mode** - Beautiful dark theme out of the box
-- **TypeScript Ready** - Full type definitions included
-- **Lightweight** - ~67KB JS gzipped (ESM)
-- **Keyboard Shortcuts** - Efficient editing with familiar shortcuts
-- **Table of Contents** - Auto-generate navigation from headings
-- **Accessibility** - WCAG compliant with ARIA labels
-- **Security Hardened** - XSS protection and input validation
-- **Minimal Dependencies** - Peer dependencies: React, Lucide React icons, and optionally Excalidraw
+Measured from the current `pnpm run build` and `pnpm run build:cdn` output (`authorly-editor@0.1.19`, SI decimal kB):
+
+| Artifact | Raw Size | Gzipped | Notes |
+|---|---|---|---|
+| `dist/index.esm.js` | `394.28 kB` | `90.20 kB` | Externalizes `react`, `react-dom`, `lucide-react`, `dompurify`, `prism-react-renderer`, and `@excalidraw/excalidraw` |
+| `dist/index.cjs.js` | `294.01 kB` | `79.23 kB` | Zero `require("url")` calls |
+| `dist/authorly.css` | `84.83 kB` | `12.84 kB` | Includes `tokens.css`, `editor.css`, and `renderer.css` (zero third-party `.excalidraw` CSS) |
+| `dist/renderer.css` | `18.52 kB` | `3.54 kB` | Standalone stylesheet for read-only rendering (`authorly-editor/styles/renderer.css`) |
+| `dist/cdn/authorly.umd.js` | `411.07 kB` | `117.66 kB` | CDN UMD bundle (`window.Authorly`); Excalidraw requires an import map or is unavailable in plain `<script>` UMD mode |
+| `dist/cdn/authorly.css` | `84.83 kB` | `12.84 kB` | Companion CDN stylesheet |
 
 ---
 
 ## Installation
 
-### From NPM (Recommended)
-
 ```bash
+pnpm add authorly-editor
+# or
 npm install authorly-editor
-```
-
-```bash
+# or
 yarn add authorly-editor
 ```
 
-```bash
-pnpm add authorly-editor
-```
+Peer dependencies:
 
-### From GitHub Packages
+- `react` (`^18.0.0 || ^19.0.0`)
+- `react-dom` (`^18.0.0 || ^19.0.0`)
+- `lucide-react` (`^0.577.0`)
+- `@excalidraw/excalidraw` (`^0.18.0`, **optional** — only required if users open the drawing modal)
 
-```bash
-npm install @aadityahasabnis/authorly
-```
-
-**Import styles in your app:**
+Import styles once in your app entry:
 
 ```tsx
 import 'authorly-editor/styles.css';
+// Or for read-only rendering pages only:
+import 'authorly-editor/styles/renderer.css';
 ```
 
 ---
@@ -100,32 +75,36 @@ import 'authorly-editor/styles.css';
 ## Quick Start
 
 ```tsx
+import { useState } from 'react';
 import { AuthorlyEditor } from 'authorly-editor';
 import 'authorly-editor/styles.css';
 
-function App() {
+export function App() {
   const [content, setContent] = useState('<p>Hello World!</p>');
 
   return (
     <AuthorlyEditor
       initialContent={content}
       onChange={setContent}
+      onSave={async (html) => {
+        const res = await fetch('/api/posts', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ content: html }),
+        });
+        if (!res.ok) throw new Error(`Save failed: HTTP ${res.status}`);
+      }}
+      placeholder='Type "/" for commands...'
     />
   );
 }
 ```
 
-That's it. No configuration needed.
-
-> **Backward Compatibility:** The old `ContentBlocksEditor` name still works for existing users.
-
 ---
 
 ## Components
 
-### 1. AuthorlyEditor
-
-The main editor component for creating and editing content.
+### 1. `AuthorlyEditor`
 
 ```tsx
 import { AuthorlyEditor } from 'authorly-editor';
@@ -133,509 +112,257 @@ import 'authorly-editor/styles.css';
 
 <AuthorlyEditor
   initialContent="<p>Start writing...</p>"
-  onChange={(html) => console.log(html)}
+  onChange={(html) => setContent(html)}
   onSave={(html) => saveToDatabase(html)}
+  toolbarPosition="top" // 'top' | 'bottom' | 'floating'
+  showStatusBar={true}
   darkMode={false}
-  showToolbar={true}
-  placeholder="Type '/' for commands..."
 />
 ```
 
-### 2. AuthorlyRenderer
+### 2. `AuthorlyRenderer`
 
-Display saved HTML content with beautiful styling. No editor overhead.
+Displays sanitized HTML with Prism syntax highlighting, copy buttons, heading IDs, and semantic callout icons without injecting inline `<style>` tags:
 
 ```tsx
 import { AuthorlyRenderer } from 'authorly-editor';
-import 'authorly-editor/styles.css';
+import 'authorly-editor/styles/renderer.css';
 
 <AuthorlyRenderer
-  html={savedContent}
+  html={savedHtml}
   darkMode={false}
   enableCodeCopy={true}
+  enableHeadingIds={true}
+  enableChecklistStyles={true}
+  enableSyntaxHighlighting={true}
 />
 ```
 
-### 3. AuthorlyTableOfContents
+For non-React or SSR pipelines, `processHtml(html, options)` produces sanitized, enhanced HTML directly.
 
-Auto-generate navigation from your content headings.
+### 3. `AuthorlyTOC`
+
+Auto-generates nested heading navigation from HTML (SSR-safe, `CSS.escape()` selector navigation, duplicate heading ID disambiguation):
 
 ```tsx
-import { AuthorlyTableOfContents, AuthorlyRenderer } from 'authorly-editor';
+import { AuthorlyTOC, AuthorlyRenderer } from 'authorly-editor';
 
-<div style={{ display: 'flex' }}>
-  <aside style={{ width: 200 }}>
-    <AuthorlyTableOfContents html={content} title="Contents" />
+<div style={{ display: 'flex', gap: '1.5rem' }}>
+  <aside style={{ width: 220 }}>
+    <AuthorlyTOC html={content} title="Contents" maxLevel={3} scrollOffset={72} />
   </aside>
-  <main>
+  <main style={{ flex: 1 }}>
     <AuthorlyRenderer html={content} enableHeadingIds={true} />
   </main>
 </div>
 ```
 
-> **Note:** Old component names (`ContentBlocksEditor`, `ContentBlocksRenderer`, `TableOfContents`) are still supported for backward compatibility.
-
 ---
 
-## Block Types
+## Block Types (`BlockType`)
 
-| Block | Description | HTML Output |
-|-------|-------------|-------------|
-| **Paragraph** | Basic text | `<p>` |
-| **Heading 1-6** | Section headings | `<h1>` - `<h6>` |
-| **Bullet List** | Unordered list | `<ul><li>` |
-| **Numbered List** | Ordered list | `<ol><li>` |
-| **Checklist** | Todo items | `<ul><li><input type="checkbox">` |
-| **Quote** | Blockquote | `<blockquote>` |
-| **Code** | Code block | `<pre><code>` |
-| **Image** | Image with caption | `<figure><img><figcaption>` |
-| **Video** | YouTube/Vimeo/MP4 | `<figure><iframe>` |
-| **Table** | Data table | `<table>` |
-| **Divider** | Horizontal rule | `<hr>` |
-| **Callout** | Info/Warning/Error | `<aside>` |
-| **Accordion** | Collapsible section | `<details><summary>` |
-| **Date** | Date picker | `<time>` |
-| **Link Preview** | URL preview card | `<a>` |
-| **Excalidraw** | Drawing canvas | `<figure>` |
+16 built-in `BlockType` values:
+
+| BlockType | HTML Output | Notes |
+|---|---|---|
+| `paragraph` | `<p>` | Default text block |
+| `heading` | `<h1>`–`<h6>` | Single parameterized `headingBlock` in `blockRegistry` (`level: 1–6`) |
+| `bulletList` | `<ul><li>` | Supports nested mixed lists |
+| `numberedList` | `<ol><li>` | Supports nested mixed lists |
+| `checkList` | `<ul><li><input type="checkbox">` | Syncs `checked` HTML attribute |
+| `quote` | `<blockquote><p>[<cite>]` | Supports optional citation |
+| `code` | `<pre data-language="..."><code>` | Escaped content, language picker, delegated copy handler |
+| `image` | `<figure><img ...><figcaption>` | Alt-text editor, align/resize/crop, optional Cloudinary `srcset` |
+| `video` | `<figure><iframe>` or `<video>` | Embed allowlist: YouTube (incl. `/live/`), Vimeo (incl. `?h=`), Dailymotion |
+| `divider` | `<hr data-divider-style="...">` | Solid / dashed / dotted |
+| `callout` | `<aside data-callout-type="...">` | Semantic marker preserved across parse/serialize/render |
+| `accordion` | `<details><summary>...<div>` | Delegated toggle/keydown survives undo/redo |
+| `table` | `<div><table>...</table></div>` | Row/column controls and Tab cell navigation |
+| `linkPreview` | `<div data-url="...">` | Opt-in `onFetchLinkPreview` backend adapter + URL fallback card |
+| `date` | `<span class="cb-date-inline" data-date="...">` | Inline date token (also inline time via toolbar) |
+| `excalidraw` | `<div data-block-type="excalidraw" data-excalidraw-elements="..." data-excalidraw-appstate="...">` | Lazy-loaded optional peer dependency |
 
 ---
 
 ## Keyboard Shortcuts
 
 | Shortcut | Action |
-|----------|--------|
+|---|---|
 | `Ctrl/Cmd + B` | Bold |
 | `Ctrl/Cmd + I` | Italic |
 | `Ctrl/Cmd + U` | Underline |
-| `Ctrl/Cmd + S` | Save (triggers `onSave`) |
+| `Ctrl/Cmd + K` | Insert / edit link |
+| `Ctrl/Cmd + 1 / 2 / 3` | Transform block to Heading 1 / 2 / 3 |
+| `Ctrl/Cmd + D` | Duplicate selected block(s) (when multi-block selection is active) |
+| `Ctrl/Cmd + S` | Save (triggers `onSave` and updates status bar `lastSaved`) |
 | `Ctrl/Cmd + Z` | Undo |
-| `Ctrl/Cmd + Y` | Redo |
-| `Ctrl/Cmd + 1/2/3` | Heading 1/2/3 |
-| `/` | Open block menu |
-| `Enter` | New block / New list item |
-| `Backspace` | Delete empty block / Merge |
-| `Tab` | Indent list / Navigate table |
-| `↑ / ↓` | Navigate between blocks |
+| `Ctrl/Cmd + Y` / `Ctrl/Cmd + Shift + Z` | Redo |
+| `/` | Open registry-driven block menu |
+| `Tab` / `Shift + Tab` | Indent / outdent list item or navigate table cells |
 
 ---
 
 ## API Reference
 
-### AuthorlyEditor Props
+### `AuthorlyEditorProps`
 
 | Prop | Type | Default | Description |
-|------|------|---------|-------------|
-| `initialContent` | `string` | `''` | Initial HTML content |
-| `onChange` | `(html: string) => void` | - | Called on content change |
-| `onSave` | `(html: string) => void` | - | Called on Ctrl+S |
-| `onFocus` | `() => void` | - | Called when editor gains focus |
-| `onBlur` | `() => void` | - | Called when editor loses focus |
-| `onReady` | `(editor: EditorInstance) => void` | - | Called when editor is ready |
-| `darkMode` | `boolean` | `false` | Enable dark theme |
-| `showToolbar` | `boolean` | `true` | Show formatting toolbar |
-| `toolbarPosition` | `'top' \| 'bottom'` | `'top'` | Toolbar position |
+|---|---|---|---|
+| `initialContent` | `string` | `''` | Initial HTML content (sanitized on ingest) |
+| `blocks` | `BlockType[]` | all enabled | Restrict enabled blocks in toolbar and slash menu |
+| `inlineFormats` | `InlineFormat[]` | all enabled | Restrict enabled inline formatting controls |
 | `placeholder` | `string` | `'Type "/" for commands...'` | Placeholder text |
-| `readOnly` | `boolean` | `false` | Disable editing |
-| `autoFocus` | `boolean` | `false` | Focus on mount |
-| `spellCheck` | `boolean` | `true` | Enable spell check |
-| `className` | `string` | `''` | Custom class name |
-| `style` | `CSSProperties` | - | Custom styles |
-| `imageUploadConfig` | `UploadConfig` | - | Cloud upload configuration (Cloudinary, S3, custom) |
-| `onUploadStart` | `(file: File) => void` | - | Called when upload starts |
-| `onUploadSuccess` | `(result: UploadResult) => void` | - | Called when upload succeeds |
-| `onUploadError` | `(error: Error) => void` | - | Called when upload fails |
+| `readOnly` | `boolean` | `false` | Disable editing and toolbar mutations |
+| `classPrefix` | `string` | `'cb'` | Container CSS class prefix |
+| `className` | `string` | `''` | Custom container class |
+| `style` | `CSSProperties` | - | Inline container styles |
+| `showToolbar` | `boolean` | `true` | Show fixed toolbar |
+| `toolbarPosition` | `'top' \| 'bottom' \| 'floating'` | `'top'` | `'floating'` hides fixed toolbar and keeps `SelectionToolbar` active |
+| `showStatusBar` | `boolean` | `true` | Show bottom word/character/reading-time/save status bar |
+| `darkMode` | `boolean` | `false` | Enable `.cb-dark` theme tokens |
+| `autoFocus` | `boolean` | `false` | Focus editor on mount |
+| `spellCheck` | `boolean` | `true` | Browser spellcheck attribute |
+| `onFetchLinkPreview` | `(url: string, signal?: AbortSignal) => Promise<LinkPreviewMeta \| null>` | - | Opt-in backend metadata adapter for link previews |
+| `onChange` | `(html: string) => void` | - | Debounced content change callback |
+| `onSave` | `(html: string) => void` | - | Save callback (`Ctrl/Cmd+S`) |
+| `onFocus` / `onBlur` | `() => void` | - | Focus/blur lifecycle callbacks |
+| `onReady` | `(editor: EditorInstance) => void` | - | Fires once with stable `EditorInstance` |
+| `imageUploadConfig` | `UploadConfig` | - | Cloudinary, presigned S3, or custom upload config |
+| `onUploadStart` | `(filename: string) => void` | - | Called when upload begins |
 | `onUploadProgress` | `(progress: UploadProgress) => void` | - | Called during upload progress |
+| `onUploadSuccess` | `(result: UploadResult) => void` | - | Called on upload completion |
+| `onUploadError` | `(error: Error) => void` | - | Called on upload error |
 
-### EditorRef Methods
+### `EditorRef`
 
-Access editor methods using a ref:
+| Method | Signature | Description |
+|---|---|---|
+| `getHTML` | `(options?: GetHTMLOptions) => string` | Returns sanitized/serialized HTML |
+| `setHTML` | `(html: string) => void` | Replaces content (sanitized), updates state & history |
+| `getText` | `() => string` | Returns plain text content |
+| `focus` / `blur` | `() => void` | Focus or blur editor |
+| `insertBlock` | `(type: BlockType, data?: Partial<BlockData>) => HTMLElement \| null` | Insert block at selection |
+| `getEditor` | `() => EditorInstance \| null` | Access `undo()`, `redo()`, `destroy()`, `registerCommand()`, `executeCommand()`, etc. |
 
-```tsx
-import { useRef } from 'react';
-import { AuthorlyEditor, EditorRef } from 'authorly-editor';
-
-function MyEditor() {
-  const editorRef = useRef<EditorRef>(null);
-
-  return (
-    <>
-      <AuthorlyEditor ref={editorRef} />
-      <button onClick={() => console.log(editorRef.current?.getHTML())}>
-        Get HTML
-      </button>
-    </>
-  );
-}
-```
-
-| Method | Description |
-|--------|-------------|
-| `getHTML()` | Returns the current HTML content |
-| `setHTML(html: string)` | Sets the editor content |
-| `getText()` | Returns plain text content |
-| `focus()` | Focuses the editor |
-| `blur()` | Blurs the editor |
-| `insertBlock(type, data?)` | Inserts a new block |
-| `getEditor()` | Returns the full editor instance |
-
-### AuthorlyRenderer Props
+### `AuthorlyRendererProps`
 
 | Prop | Type | Default | Description |
-|------|------|---------|-------------|
-| `html` | `string` | `''` | HTML content to render |
-| `darkMode` | `boolean` | `false` | Enable dark theme |
-| `enableCodeCopy` | `boolean` | `true` | Add copy button to code blocks |
-| `enableHeadingIds` | `boolean` | `true` | Add IDs to headings |
-| `enableChecklistStyles` | `boolean` | `true` | Strikethrough checked items |
-| `className` | `string` | `''` | Custom class name |
-| `style` | `CSSProperties` | - | Custom styles |
+|---|---|---|---|
+| `html` | `string` | *(required)* | HTML content to sanitize and render |
+| `darkMode` | `boolean` | `false` | Dark theme (`cbr-dark`) |
+| `classPrefix` | `string` | `'cbr-content'` | Validated CSS class prefix |
+| `enableCodeCopy` | `boolean` | `true` | Code copy button |
+| `enableChecklistStyles` | `boolean` | `true` | Checked checklist item styling |
+| `enableHeadingIds` | `boolean` | `true` | Deterministic heading IDs |
+| `enableSyntaxHighlighting` | `boolean` | `true` | Prism syntax highlighting |
+| `className` / `style` | `string` / `CSSProperties` | - | Wrapper class / styles |
 
-### AuthorlyTableOfContents Props
+### `AuthorlyTOCProps`
 
 | Prop | Type | Default | Description |
-|------|------|---------|-------------|
-| `html` | `string` | `''` | HTML to extract headings from |
-| `darkMode` | `boolean` | `false` | Enable dark theme |
-| `title` | `string` | `'Table of Contents'` | Title text |
-| `minLevel` | `number` | `1` | Min heading level (1-6) |
-| `maxLevel` | `number` | `6` | Max heading level (1-6) |
-| `onNavigate` | `(id, item) => void` | - | Custom navigation handler |
-| `smoothScroll` | `boolean` | `true` | Smooth scroll to heading |
-| `collapsible` | `boolean` | `false` | Make TOC collapsible |
+|---|---|---|---|
+| `html` | `string` | *(required)* | HTML to extract headings from |
+| `darkMode` | `boolean` | `false` | Dark theme |
+| `title` | `string` | `'Table of Contents'` | Optional heading text |
+| `minLevel` / `maxLevel` | `number` | `1` / `6` | Heading range (`1`–`6`) |
+| `scrollOffset` | `number` | `0` | Sticky-header scroll offset in pixels |
+| `smoothScroll` | `boolean` | `true` | Smooth scrolling |
+| `collapsible` / `defaultCollapsed` | `boolean` | `false` / `false` | Collapsible TOC |
+| `targetContainer` | `HTMLElement \| string \| null` | `null` | Scope element for navigation/scroll tracking |
+| `className` / `style` | `string` / `CSSProperties` | - | Wrapper class / styles |
+| `onNavigate` | `(id: string, item: TocItem) => void` | - | Custom click handler |
+| `injectStyles` | `boolean` | `true` | Set `false` under strict CSP if styling externally |
 
 ---
 
-## Examples
+## Uploads & Security
 
-### Blog Editor with Preview
-
-```tsx
-import { useState, useRef } from 'react';
-import { 
-  AuthorlyEditor, 
-  AuthorlyRenderer,
-  EditorRef 
-} from 'authorly-editor';
-import 'authorly-editor/styles.css';
-
-function BlogEditor() {
-  const editorRef = useRef<EditorRef>(null);
-  const [content, setContent] = useState('<p>Write your post...</p>');
-  const [showPreview, setShowPreview] = useState(false);
-
-  const handleSave = async (html: string) => {
-    await fetch('/api/posts', {
-      method: 'POST',
-      body: JSON.stringify({ content: html }),
-    });
-  };
-
-  return (
-    <div>
-      <button onClick={() => setShowPreview(!showPreview)}>
-        {showPreview ? 'Edit' : 'Preview'}
-      </button>
-
-      {showPreview ? (
-        <AuthorlyRenderer html={content} />
-      ) : (
-        <AuthorlyEditor
-          ref={editorRef}
-          initialContent={content}
-          onChange={setContent}
-          onSave={handleSave}
-        />
-      )}
-    </div>
-  );
-}
-```
-
-### Documentation Page with TOC
-
-```tsx
-import { 
-  AuthorlyRenderer, 
-  AuthorlyTableOfContents 
-} from 'authorly-editor';
-import 'authorly-editor/styles.css';
-
-function DocsPage({ content }) {
-  return (
-    <div style={{ display: 'grid', gridTemplateColumns: '250px 1fr', gap: '2rem' }}>
-      <aside style={{ position: 'sticky', top: '1rem', height: 'fit-content' }}>
-        <AuthorlyTableOfContents 
-          html={content} 
-          title="On this page"
-          maxLevel={3}
-        />
-      </aside>
-      <main>
-        <AuthorlyRenderer 
-          html={content}
-          enableHeadingIds={true}
-          enableCodeCopy={true}
-        />
-      </main>
-    </div>
-  );
-}
-```
-
-### Image Uploads with Cloudinary
-
-```tsx
-import { AuthorlyEditor, createCloudinaryConfig } from 'authorly-editor';
-
-function Editor() {
-  const [content, setContent] = useState('');
-
-  // Configure Cloudinary upload
-  const uploadConfig = createCloudinaryConfig({
-    cloudName: 'your-cloud-name',
-    uploadPreset: 'your-upload-preset',
-    folder: 'blog-images',
-    maxSizeMB: 5,
-  });
-
-  return (
-    <AuthorlyEditor
-      initialContent={content}
-      onChange={setContent}
-      imageUploadConfig={uploadConfig}
-      onUploadSuccess={(result) => {
-        console.log('Image uploaded:', result.url);
-      }}
-    />
-  );
-}
-```
-
-See the [GitHub repository](https://github.com/aadityahasabnis/Authorly) for more examples including S3 and custom upload examples.
-
-### Dark Mode Support
-
-```tsx
-import { useState } from 'react';
-import { AuthorlyEditor } from 'authorly-editor';
-
-function ThemedEditor() {
-  const [darkMode, setDarkMode] = useState(false);
-
-  return (
-    <div style={{ 
-      background: darkMode ? '#0f172a' : '#ffffff',
-      minHeight: '100vh',
-      padding: '2rem'
-    }}>
-      <button onClick={() => setDarkMode(!darkMode)}>
-        Toggle Theme
-      </button>
-      <AuthorlyEditor darkMode={darkMode} />
-    </div>
-  );
-}
-```
+- **Never put AWS access keys or secret keys in browser code.** `S3Config.accessKeyId` and `S3Config.secretAccessKey` are `@deprecated`, ignored, stripped by `createS3Config()`, and emit a dev-only warning (`NODE_ENV !== 'production'`).
+- **Presigned URLs** must use `https:` (HTTP allowed only for localhost development) and support `AbortSignal`.
+- **SVG uploads** (`image/svg+xml`) are excluded from default allowed MIME types.
+- **Guides:** [docs/upload-testing.md](./docs/upload-testing.md) and [docs/s3-upload-guide.md](./docs/s3-upload-guide.md).
+- **Sanitization:** Browser rendering uses DOMPurify; Node SSR uses a fail-closed tokenizer in `src/serialization/sanitize.ts`. Note that the Node SSR tokenizer is not a full HTML5 parser — sanitize untrusted third-party HTML with a full HTML5 sanitizer on your backend when storing user-submitted content.
 
 ---
 
-## Customization
+## Customization & Custom Blocks
 
-### CSS Variables
-
-Override these CSS variables to customize the editor appearance:
+Override `--cb-*` (or `--authorly-*`) variables from `src/styles/tokens.css`:
 
 ```css
 .cb-editor {
-  /* Colors */
-  --cb-primary: #3b82f6;
-  --cb-primary-hover: #2563eb;
-  --cb-bg: #ffffff;
-  --cb-bg-secondary: #f9fafb;
-  --cb-bg-tertiary: #f3f4f6;
-  --cb-text: #111827;
-  --cb-text-secondary: #6b7280;
-  --cb-border: #e5e7eb;
-  --cb-border-focus: #3b82f6;
-
-  /* Spacing */
-  --cb-spacing-xs: 0.25rem;
-  --cb-spacing-sm: 0.5rem;
-  --cb-spacing-md: 1rem;
-  --cb-spacing-lg: 1.5rem;
-
-  /* Border radius */
-  --cb-radius-sm: 0.25rem;
-  --cb-radius-md: 0.375rem;
-  --cb-radius-lg: 0.5rem;
-
-  /* Typography */
-  --cb-font-family: system-ui, -apple-system, sans-serif;
-  --cb-font-mono: 'SF Mono', Monaco, Consolas, monospace;
+  --authorly-primary: #2563eb;
+  --authorly-bg: #ffffff;
+  --authorly-text: #111827;
+  --authorly-border: #e5e7eb;
 }
 ```
 
-### Custom Blocks
-
-Register your own block types:
+Register a custom block safely (sanitize HTML strings or use `textContent`):
 
 ```tsx
-import { blockRegistry, BlockDefinition } from 'authorly-editor';
+import { blockRegistry, sanitizeHtml, type BlockDefinition, type BaseBlockData } from 'authorly-editor';
 
-const myCustomBlock: BlockDefinition = {
-  name: 'custom',
+interface NoteData extends BaseBlockData {
+  content: string;
+}
+
+const noteBlock: BlockDefinition<NoteData> = {
+  name: 'custom-note' as BlockDefinition['name'],
   tag: 'div',
   editable: true,
   allowedChildren: ['text', 'inline'],
-  label: 'Custom Block',
-  icon: 'box',
+  label: 'Custom Note',
+  icon: 'info',
   create: (data) => {
     const el = document.createElement('div');
-    el.className = 'my-custom-block';
+    el.className = 'my-note';
     el.contentEditable = 'true';
-    el.innerHTML = data?.content || '';
+    el.innerHTML = sanitizeHtml(data?.content ?? '');
     return el;
   },
-  getData: (el) => ({ content: el.innerHTML }),
-  update: (el, data) => { el.innerHTML = data.content; },
+  getData: (el) => ({
+    id: el.dataset.blockId ?? '',
+    type: 'paragraph',
+    content: el.innerHTML,
+  }),
+  update: (el, data) => {
+    el.innerHTML = sanitizeHtml(data.content);
+  },
 };
 
-blockRegistry.register(myCustomBlock);
+blockRegistry.register(noteBlock as unknown as BlockDefinition);
 ```
 
 ---
 
-## Browser Support
+## Deprecations (`DEC-006`)
 
-| Browser | Version |
-|---------|---------|
-| Chrome | 90+ |
-| Firefox | 90+ |
-| Safari | 14+ |
-| Edge | 90+ |
+To preserve `0.x` compatibility, legacy aliases remain exported and marked `@deprecated`:
 
----
-
-## TypeScript
-
-Full TypeScript support with exported types:
-
-```tsx
-import type {
-  EditorRef,
-  EditorInstance,
-  BlockType,
-  BlockData,
-  AuthorlyEditorProps,
-  AuthorlyRendererProps,
-  AuthorlyTableOfContentsProps,
-  TocItem,
-  // Legacy names still available:
-  ContentBlocksEditorProps,
-  ContentBlocksRendererProps,
-  TableOfContentsProps,
-} from 'authorly-editor';
-```
+| Deprecated Symbol / Path | Replacement | Target Removal |
+|---|---|---|
+| `ContentBlocksEditor` / `ContentBlocksEditorProps` | `AuthorlyEditor` / `AuthorlyEditorProps` | `0.2.0` |
+| `ContentBlocksRenderer` / `ContentBlocksRendererProps` | `AuthorlyRenderer` / `AuthorlyRendererProps` | `0.2.0` |
+| `TableOfContents` / `TableOfContentsProps` | `AuthorlyTOC` / `AuthorlyTOCProps` | `0.2.0` |
+| `BlockWrapper` | Editor block controls | `0.2.0` |
+| `S3Config.accessKeyId` / `secretAccessKey` | Backend `apiEndpoint` presigned URLs | `1.0.0` |
+| Top-level `src/blocks/*.ts`, `src/components/{Renderer,TableOfContents}.tsx`, `src/paste/sanitize.ts`, `src/services/*`, `src/types/upload.ts`, `src/utils/{opengraph,uploadConfigHelpers}.ts` shims | Canonical `src/{blocks/*,renderer,serialization,media}/*` paths | `0.2.0` |
+| `cb-*` CSS class prefix | Keep for `0.x` compatibility (`--authorly-*` token aliases available) | `1.0.0` |
 
 ---
 
-## FAQ
+## Accessibility & Verification Notes
 
-<details>
-<summary><strong>How do I save content to a database?</strong></summary>
-
-The editor outputs plain HTML strings. Save it directly:
-
-```tsx
-const handleSave = async (html: string) => {
-  await db.posts.create({ content: html });
-};
-
-<AuthorlyEditor onSave={handleSave} />
-```
-</details>
-
-<details>
-<summary><strong>How do I display saved content?</strong></summary>
-
-Use the `AuthorlyRenderer` component:
-
-```tsx
-const post = await db.posts.findOne(id);
-
-<AuthorlyRenderer html={post.content} />
-```
-</details>
-
-<details>
-<summary><strong>Can I use it without React?</strong></summary>
-
-Currently, Authorly is React-only. The output HTML can be used anywhere, but the editor component requires React 17+.
-</details>
-
-<details>
-<summary><strong>Does it support collaborative editing?</strong></summary>
-
-Not built-in. For real-time collaboration, you'd need to integrate with a service like Yjs or Liveblocks on top of this editor.
-</details>
-
-<details>
-<summary><strong>How do I handle image uploads?</strong></summary>
-
-Authorly includes built-in support for cloud uploads! Configure Cloudinary, S3, or custom handlers:
-
-```tsx
-import { AuthorlyEditor, createCloudinaryConfig } from 'authorly-editor';
-
-const uploadConfig = createCloudinaryConfig({
-  cloudName: process.env.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME,
-  uploadPreset: process.env.NEXT_PUBLIC_CLOUDINARY_UPLOAD_PRESET,
-});
-
-<AuthorlyEditor imageUploadConfig={uploadConfig} />
-```
-
-See the [GitHub repository](https://github.com/aadityahasabnis/Authorly) for Cloudinary, S3, and custom upload examples.
-</details>
-
-<details>
-<summary><strong>Why do CSS classes still use `cb-` prefix?</strong></summary>
-
-For backward compatibility, CSS classes retain the `cb-` prefix (e.g., `cb-editor`, `cb-toolbar`). This prevents breaking changes for existing users. Component names have been updated to `AuthorlyEditor`, `AuthorlyRenderer`, etc. for better branding and consistency. The old component names (`ContentBlocksEditor`, `ContentBlocksRenderer`) are still available but deprecated.
-
-</details>
+- Controls include `type="button"`, `aria-label`, `role="toolbar"`, combobox ARIA on `BlockMenu`, dialog ARIA on crop/Excalidraw modals, and `:focus-visible` outlines.
+- **Honest status:** Automated tests run in **Vitest (`jsdom` + Node SSR)**. Real-browser WCAG compliance (`axe`), native pointer-driven checklist toggling, browser focus/selection restoration, drag-and-drop, and print-to-PDF preview have **not** yet been verified in an automated Playwright suite; treat accessibility as *improved with ARIA/keyboard semantics* rather than certified WCAG compliant until browser audits complete.
 
 ---
 
 ## Contributing
 
-Contributions are welcome! Please read our contributing guidelines first.
-
-```bash
-# Clone the repo
-git clone https://github.com/aadityahasabnis/Authorly.git
-
-# Install dependencies
-npm install
-
-# Start dev server
-npm run dev
-
-# Run tests
-npm test
-
-# Build
-npm run build
-```
-
----
+See [CONTRIBUTING.md](./CONTRIBUTING.md) for local setup (`pnpm`), architecture boundaries, and PR verification commands.
 
 ## License
+
 MIT © Aaditya Hasabnis
-
-
----
-
-<p align="center">
-  <strong>Authorly</strong> — Made for writers who want their words to shine, not fight with formatting.
-</p>

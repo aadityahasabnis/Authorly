@@ -59,7 +59,7 @@ const uploadConfig = createCloudinaryConfig({
 
 ### Setup
 
-See [S3-UPLOAD-GUIDE.md](./S3-UPLOAD-GUIDE.md) for detailed instructions.
+See [s3-upload-guide.md](./s3-upload-guide.md) for detailed instructions.
 
 **Quick version**:
 1. Create S3 bucket
@@ -73,8 +73,6 @@ import { AuthorlyEditor, createS3Config } from 'authorly-editor';
 const uploadConfig = createS3Config({
   region: 'us-east-1',
   bucket: 'my-bucket',
-  accessKeyId: process.env.AWS_ACCESS_KEY_ID!,
-  secretAccessKey: process.env.AWS_SECRET_ACCESS_KEY!,
   apiEndpoint: '/api/s3/presigned-url',
   maxSizeMB: 10,
 });
@@ -282,5 +280,5 @@ Issues? Check:
 - CORS configured
 - Console for errors
 
-See [S3-UPLOAD-GUIDE.md](./S3-UPLOAD-GUIDE.md) for S3 setup details.
+See [s3-upload-guide.md](./s3-upload-guide.md) for S3 setup details.
 
