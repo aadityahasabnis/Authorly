@@ -1,70 +1,151 @@
-import React, { useState, useEffect } from 'react';
+import React, { Component, useEffect, useState } from 'react';
 import ReactDOM from 'react-dom/client';
-import { TestPage } from './TestPage';
-import { NewDeveloperPage } from './NewDeveloperPage';
-import { DeveloperExample } from './DeveloperExample';
+import '../src/styles/editor.css';
+import '../src/styles/renderer.css';
+import './demo.css';
+import { DemoThemeContext, type DemoThemeContextValue } from './DemoThemeContext';
 import { Playground } from './Playground';
-import { PreviewPage } from './PreviewPage';
+import { Examples } from './Examples';
+import { TestSuitePage } from './TestSuitePage';
 
-// Simple hash-based router
+export type DemoRoute = 'playground' | 'examples' | 'test';
+
+interface ErrorBoundaryState {
+  hasError: boolean;
+  message: string;
+}
+
+class DemoErrorBoundary extends Component<{ children: React.ReactNode }, ErrorBoundaryState> {
+  state: ErrorBoundaryState = { hasError: false, message: '' };
+
+  static getDerivedStateFromError(error: Error): ErrorBoundaryState {
+    return { hasError: true, message: error.message || 'Unexpected rendering error.' };
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="demo-error-boundary" role="alert">
+          <h2>Something went wrong</h2>
+          <p className="demo-muted">{this.state.message}</p>
+          <button
+            type="button"
+            className="demo-btn demo-btn-active"
+            onClick={() => this.setState({ hasError: false, message: '' })}
+          >
+            Try Again
+          </button>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
+interface RouteState {
+  route: DemoRoute;
+  initialPreviewMode: 'renderer' | 'html';
+}
+
+function parseHash(hash: string): RouteState {
+  const clean = hash.replace(/^#/, '').toLowerCase();
+  if (clean === 'examples' || clean === 'developer' || clean === 'docs') {
+    return { route: 'examples', initialPreviewMode: 'renderer' };
+  }
+  if (clean === 'test') {
+    return { route: 'test', initialPreviewMode: 'renderer' };
+  }
+  if (clean === 'preview') {
+    return { route: 'playground', initialPreviewMode: 'html' };
+  }
+  return { route: 'playground', initialPreviewMode: 'renderer' };
+}
+
+const ROUTE_TITLES: Record<DemoRoute, string> = {
+  playground: 'Authorly Editor — Playground',
+  examples: 'Authorly Editor — Examples',
+  test: 'Authorly Editor — Test Suite',
+};
+
 const App: React.FC = () => {
-  const [page, setPage] = useState<'playground' | 'test' | 'developer' | 'docs' | 'preview'>('playground');
+  const [routeState, setRouteState] = useState<RouteState>(() => parseHash(window.location.hash));
+  const [darkMode, setDarkMode] = useState<boolean>(() =>
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(prefers-color-scheme: dark)').matches
+  );
 
   useEffect(() => {
     const handleHashChange = () => {
-      const hash = window.location.hash.slice(1);
-      if (hash === 'test') setPage('test');
-      else if (hash === 'developer') setPage('developer');
-      else if (hash === 'docs') setPage('docs');
-      else if (hash === 'preview') setPage('preview');
-      else setPage('playground');
+      setRouteState(parseHash(window.location.hash));
     };
-
-    handleHashChange();
     window.addEventListener('hashchange', handleHashChange);
     return () => window.removeEventListener('hashchange', handleHashChange);
   }, []);
 
-  // Navigation bar
-  const navStyle: React.CSSProperties = {
-    position: 'fixed',
-    top: 0,
-    left: '50%',
-    transform: 'translateX(-50%)',
-    zIndex: 9999,
-    display: 'flex',
-    gap: '0.25rem',
-    padding: '0.5rem',
-    background: 'rgba(0,0,0,0.8)',
-    borderRadius: '0 0 0.5rem 0.5rem',
+  useEffect(() => {
+    document.title = ROUTE_TITLES[routeState.route];
+  }, [routeState.route]);
+
+  const themeValue: DemoThemeContextValue = {
+    darkMode,
+    toggleDarkMode: () => setDarkMode((prev) => !prev),
   };
 
-  const linkStyle = (isActive: boolean): React.CSSProperties => ({
-    padding: '0.375rem 0.75rem',
-    fontSize: '0.75rem',
-    background: isActive ? '#3b82f6' : 'transparent',
-    border: 'none',
-    borderRadius: '0.25rem',
-    color: '#ffffff',
-    cursor: 'pointer',
-    textDecoration: 'none',
-  });
-
   return (
-    <>
-      <nav style={navStyle}>
-        <a href="#playground" style={linkStyle(page === 'playground')}>Playground</a>
-        <a href="#test" style={linkStyle(page === 'test')}>Test Page</a>
-        <a href="#preview" style={linkStyle(page === 'preview')}>Preview</a>
-        <a href="#developer" style={linkStyle(page === 'developer')}>Simple Example</a>
-        <a href="#docs" style={linkStyle(page === 'docs')}>Full Docs</a>
-      </nav>
-      {page === 'playground' && <Playground />}
-      {page === 'test' && <TestPage />}
-      {page === 'preview' && <PreviewPage />}
-      {page === 'developer' && <DeveloperExample />}
-      {page === 'docs' && <NewDeveloperPage />}
-    </>
+    <DemoThemeContext.Provider value={themeValue}>
+      <div className="demo-root" data-theme={darkMode ? 'dark' : 'light'}>
+        <header className="demo-nav">
+          <div className="demo-nav-inner">
+            <a href="#playground" className="demo-brand">
+              <span>Authorly</span>
+              <span className="demo-muted">Demo</span>
+            </a>
+
+            <nav className="demo-nav-links" aria-label="Demo navigation">
+              <a
+                href="#playground"
+                className="demo-nav-link"
+                aria-current={routeState.route === 'playground' ? 'page' : undefined}
+              >
+                Playground
+              </a>
+              <a
+                href="#examples"
+                className="demo-nav-link"
+                aria-current={routeState.route === 'examples' ? 'page' : undefined}
+              >
+                Examples
+              </a>
+              <a
+                href="#test"
+                className="demo-nav-link"
+                aria-current={routeState.route === 'test' ? 'page' : undefined}
+              >
+                Test Suite
+              </a>
+            </nav>
+
+            <button
+              type="button"
+              className="demo-btn"
+              onClick={themeValue.toggleDarkMode}
+              aria-label={darkMode ? 'Switch to light mode' : 'Switch to dark mode'}
+            >
+              {darkMode ? 'Light' : 'Dark'}
+            </button>
+          </div>
+        </header>
+
+        <DemoErrorBoundary>
+          {routeState.route === 'playground' && (
+            <Playground initialPreviewMode={routeState.initialPreviewMode} />
+          )}
+          {routeState.route === 'examples' && <Examples />}
+          {routeState.route === 'test' && <TestSuitePage />}
+        </DemoErrorBoundary>
+      </div>
+    </DemoThemeContext.Provider>
   );
 };
 
