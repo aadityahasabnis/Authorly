@@ -1,0 +1,69 @@
+/**
+ * Authorly Design Tokens (Single Source of Truth)
+ * Exposes `--cb-*` tokens plus `--authorly-*` aliases with fallback compatibility.
+ */
+
+:root {
+  --cb-font-family: var(--authorly-font-family, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif);
+  --cb-font-mono: var(--authorly-font-mono, 'SF Mono', Monaco, 'Cascadia Code', 'Roboto Mono', Consolas, monospace);
+
+  /* Colors - Light Mode */
+  --cb-bg: var(--authorly-bg, #ffffff);
+  --cb-bg-secondary: var(--authorly-bg-secondary, #f9fafb);
+  --cb-bg-tertiary: var(--authorly-bg-tertiary, #f3f4f6);
+  --cb-text: var(--authorly-text, #111827);
+  --cb-text-secondary: var(--authorly-text-secondary, #4b5563);
+  --cb-text-muted: var(--authorly-text-muted, #6b7280);
+  --cb-text-tertiary: var(--authorly-text-tertiary, #6b7280);
+  --cb-text-placeholder: var(--authorly-text-placeholder, #6b7280);
+  --cb-border: var(--authorly-border, #e5e7eb);
+  --cb-border-focus: var(--authorly-border-focus, #3b82f6);
+  --cb-primary: var(--authorly-primary, #3b82f6);
+  --cb-primary-hover: var(--authorly-primary-hover, #2563eb);
+  --cb-primary-alpha: var(--authorly-primary-alpha, rgba(59, 130, 246, 0.2));
+  --cb-danger: var(--authorly-danger, #dc2626);
+  --cb-success: var(--authorly-success, #059669);
+  --cb-warning: var(--authorly-warning, #d97706);
+  --cb-info: var(--authorly-info, #2563eb);
+
+  /* Spacing */
+  --cb-spacing-xs: 0.25rem;
+  --cb-spacing-sm: 0.5rem;
+  --cb-spacing-md: 1rem;
+  --cb-spacing-lg: 1.5rem;
+  --cb-spacing-xl: 2rem;
+
+  /* Border Radius */
+  --cb-radius-sm: 0.25rem;
+  --cb-radius-md: 0.375rem;
+  --cb-radius-lg: 0.5rem;
+  --cb-radius: var(--cb-radius-md);
+
+  /* Z-index scale */
+  --cb-z-controls: 10;
+  --cb-z-menu: 1000;
+  --cb-z-portal: 10000;
+  --cb-z-popover: 10001;
+  --cb-z-modal: 10010;
+
+  /* Shadows */
+  --cb-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.05);
+  --cb-shadow-md: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -2px rgba(0, 0, 0, 0.1);
+  --cb-shadow-lg: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -4px rgba(0, 0, 0, 0.1);
+}
+
+/* Dark Mode — still honors consumer `--authorly-*-dark` or explicit `--authorly-*` overrides */
+.cb-dark,
+.cb-toolbar-dark {
+  --cb-bg: var(--authorly-bg-dark, var(--authorly-bg, #1f2937));
+  --cb-bg-secondary: var(--authorly-bg-secondary-dark, var(--authorly-bg-secondary, #111827));
+  --cb-bg-tertiary: var(--authorly-bg-tertiary-dark, var(--authorly-bg-tertiary, #374151));
+  --cb-text: var(--authorly-text-dark, var(--authorly-text, #f9fafb));
+  --cb-text-secondary: var(--authorly-text-secondary-dark, var(--authorly-text-secondary, #d1d5db));
+  --cb-text-muted: var(--authorly-text-muted-dark, var(--authorly-text-muted, #9ca3af));
+  --cb-text-tertiary: var(--authorly-text-tertiary-dark, var(--authorly-text-tertiary, #9ca3af));
+  --cb-text-placeholder: var(--authorly-text-placeholder-dark, var(--authorly-text-placeholder, #9ca3af));
+  --cb-border: var(--authorly-border-dark, var(--authorly-border, #374151));
+  --cb-border-focus: var(--authorly-border-focus-dark, var(--authorly-border-focus, #60a5fa));
+  --cb-primary-alpha: var(--authorly-primary-alpha-dark, rgba(96, 165, 250, 0.25));
+}

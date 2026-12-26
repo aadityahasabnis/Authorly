@@ -130,7 +130,7 @@
   font-family: system-ui, -apple-system, sans-serif;
 }
 
-/* Copy button: hidden until wrapper is hovered */
+/* Copy button: hidden until wrapper is hovered or focused via keyboard */
 .cbr-content .cbr-code-copy {
   display: flex;
   align-items: center;
@@ -141,20 +141,63 @@
   background: transparent;
   border: none;
   border-radius: 0.375rem;
-  color: #71717a;
+  color: #52525b;
   cursor: pointer;
   opacity: 0;
-  transition: all 0.2s ease;
+  transition: opacity 0.2s ease, background-color 0.2s ease, color 0.2s ease;
   font-family: system-ui, -apple-system, sans-serif;
 }
 
-.cbr-content .cbr-code-wrapper:hover .cbr-code-copy {
+.cbr-content .cbr-code-wrapper:hover .cbr-code-copy,
+.cbr-content .cbr-code-wrapper:focus-within .cbr-code-copy,
+.cbr-content .cbr-code-copy:focus-visible {
   opacity: 1;
+}
+
+.cbr-content .cbr-code-copy:focus-visible {
+  outline: 2px solid #3b82f6;
+  outline-offset: 2px;
 }
 
 .cbr-content .cbr-code-copy:hover {
   background: #e4e4e7;
   color: #18181b;
+}
+
+.cbr-content .cbr-code-copy--copied {
+  opacity: 1;
+  color: #15803d;
+}
+
+.cbr-content .cbr-code-copy--error {
+  opacity: 1;
+  color: #b91c1c;
+}
+
+.cbr-content .cbr-code-table {
+  display: table;
+  width: 100%;
+}
+
+.cbr-content .cbr-code-line {
+  display: table-row;
+}
+
+.cbr-content .cbr-code-line-num {
+  display: table-cell;
+  padding-right: 1rem;
+  text-align: right;
+  min-width: 2rem;
+  color: #71717a;
+  user-select: none;
+}
+
+.cbr-content .cbr-code-line-content {
+  display: table-cell;
+}
+
+.cbr-content .cbr-empty {
+  color: #4b5563;
 }
 
 .cbr-content .cbr-code-block {
@@ -223,6 +266,18 @@
 /* ─── Horizontal rule ────────────────────────────────────────────────────────── */
 
 .cbr-content hr { border: none; border-top: 1px solid #e5e7eb; margin: 1.5rem 0; }
+.cbr-content hr[data-divider-style="dashed"] { border-top-style: dashed; }
+.cbr-content hr[data-divider-style="dotted"] { border-top-style: dotted; }
+
+/* ─── Hashtags ───────────────────────────────────────────────────────────────── */
+
+.cbr-content .cb-hashtag {
+  background: #dbeafe;
+  color: #1e40af;
+  padding: 0.05em 0.3em;
+  border-radius: 0.25rem;
+  font-weight: 500;
+}
 
 /* ─── Callouts ───────────────────────────────────────────────────────────────── */
 
@@ -249,7 +304,8 @@
 
 .cbr-content .cb-callout-icon-container { flex-shrink: 0; }
 
-.cbr-content .cb-callout-icon {
+.cbr-content .cb-callout-icon,
+.cbr-content [data-callout-icon] {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -257,21 +313,30 @@
   height: 32px;
   border-radius: 0.375rem;
   margin-top: 2px;
+  flex-shrink: 0;
 }
 
 .cbr-content .cb-callout[data-callout-type="info"]    .cb-callout-icon,
-.cbr-content aside[data-callout-type="info"]          .cb-callout-icon { background: rgba(59,130,246,0.1); color: #3b82f6; }
+.cbr-content aside[data-callout-type="info"]          .cb-callout-icon,
+.cbr-content aside[data-callout-type="info"]          [data-callout-icon] { background: rgba(59,130,246,0.1); color: #3b82f6; }
 .cbr-content .cb-callout[data-callout-type="success"] .cb-callout-icon,
-.cbr-content aside[data-callout-type="success"]       .cb-callout-icon { background: rgba(16,185,129,0.1); color: #10b981; }
+.cbr-content aside[data-callout-type="success"]       .cb-callout-icon,
+.cbr-content aside[data-callout-type="success"]       [data-callout-icon] { background: rgba(16,185,129,0.1); color: #10b981; }
 .cbr-content .cb-callout[data-callout-type="warning"] .cb-callout-icon,
-.cbr-content aside[data-callout-type="warning"]       .cb-callout-icon { background: rgba(245,158,11,0.1); color: #f59e0b; }
+.cbr-content aside[data-callout-type="warning"]       .cb-callout-icon,
+.cbr-content aside[data-callout-type="warning"]       [data-callout-icon] { background: rgba(245,158,11,0.1); color: #f59e0b; }
 .cbr-content .cb-callout[data-callout-type="error"]   .cb-callout-icon,
-.cbr-content aside[data-callout-type="error"]         .cb-callout-icon { background: rgba(239,68,68,0.1);  color: #ef4444; }
+.cbr-content aside[data-callout-type="error"]         .cb-callout-icon,
+.cbr-content aside[data-callout-type="error"]         [data-callout-icon] { background: rgba(239,68,68,0.1);  color: #ef4444; }
 .cbr-content .cb-callout[data-callout-type="note"]    .cb-callout-icon,
-.cbr-content aside[data-callout-type="note"]          .cb-callout-icon { background: rgba(139,92,246,0.1); color: #8b5cf6; }
+.cbr-content aside[data-callout-type="note"]          .cb-callout-icon,
+.cbr-content aside[data-callout-type="note"]          [data-callout-icon] { background: rgba(139,92,246,0.1); color: #8b5cf6; }
 
 .cbr-content .cb-callout-content { flex: 1; min-width: 0; }
-.cbr-content .cb-callout-content p { margin: 0; }
+.cbr-content .cb-callout-title,
+.cbr-content [data-callout-title] { font-weight: 600; margin-bottom: 0.25rem; }
+.cbr-content .cb-callout-content p,
+.cbr-content [data-callout-body] p { margin: 0; }
 
 /* ─── Accordion ──────────────────────────────────────────────────────────────── */
 
@@ -296,8 +361,14 @@
 .cbr-content summary::marker                 { display: none; }
 .cbr-content summary:hover                   { background: #f3f4f6; }
 .cbr-content details[open] summary           { border-bottom: 1px solid #e5e7eb; }
-.cbr-content details > div,
-.cbr-content details > p:not(:first-child)   { padding: 1rem; }
+.cb-content details > div,
+.cb-content details > ul,
+.cb-content details > ol,
+.cb-content details > blockquote,
+.cb-content details > p:not(:first-child)   { padding: 1rem; }
+
+.cbr-content.cbr-dark figcaption            { color: #9ca3af; }
+.cbr-content table                          { display: block; overflow-x: auto; max-width: 100%; }
 
 /* ─── Text alignment ─────────────────────────────────────────────────────────── */
 
@@ -357,6 +428,14 @@
 .cbr-content.cbr-dark .cbr-code-copy:hover {
   background: #27272a;
   color: #e4e4e7;
+}
+.cbr-content.cbr-dark .cbr-code-copy--copied { color: #4ade80; }
+.cbr-content.cbr-dark .cbr-code-copy--error { color: #f87171; }
+.cbr-content.cbr-dark .cbr-code-line-num { color: #71717a; }
+.cbr-content.cbr-dark .cbr-empty { color: #94a3b8; }
+.cbr-content.cbr-dark .cb-hashtag {
+  background: rgba(59, 130, 246, 0.2);
+  color: #93c5fd;
 }
 
 .cbr-content.cbr-dark .cbr-code-block  { background: #011627; }
