@@ -6,21 +6,29 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { copyFileSync, existsSync } from 'fs';
 
-// Get __dirname equivalent in ES modules
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
+const LIB_EXTERNALS: (string | RegExp)[] = [
+  'react',
+  'react-dom',
+  'react/jsx-runtime',
+  'lucide-react',
+  'dompurify',
+  'prism-react-renderer',
+  /^@excalidraw\/excalidraw(\/.*)?$/,
+];
+
 export default defineConfig(({ mode }) => {
   if (mode === 'lib') {
-    // Library build mode
     return {
       plugins: [
         react(),
         dts({
           insertTypesEntry: true,
-          exclude: ['src/test/**', 'test/**'],
+          rollupTypes: true,
+          exclude: ['src/test/**', 'test/**', 'vite.config.ts'],
         }),
-        // Copy renderer.css to dist/ as a separate importable file
         {
           name: 'copy-renderer-css',
           closeBundle() {
@@ -35,30 +43,27 @@ export default defineConfig(({ mode }) => {
       build: {
         lib: {
           entry: path.resolve(__dirname, 'src/index.ts'),
-          name: 'ContentBlocks',
+          name: 'Authorly',
           formats: ['es', 'cjs'],
           fileName: (format) => `index.${format === 'es' ? 'esm' : format}.js`,
         },
         rollupOptions: {
-          external: ['react', 'react-dom', 'react/jsx-runtime', '@excalidraw/excalidraw', 'lucide-react'],
+          external: LIB_EXTERNALS,
           output: {
+            inlineDynamicImports: true,
             globals: {
               react: 'React',
               'react-dom': 'ReactDOM',
             },
             assetFileNames: (assetInfo) => {
-              // Always name the CSS file 'authorly.css' regardless of package name
               if (assetInfo.name?.endsWith('.css')) return 'authorly.css';
               return assetInfo.name || '';
             },
           },
         },
         cssCodeSplit: false,
-        // PROFESSIONAL FIX: Don't include source maps in published package
-        // Users don't need them, and they add 1.6MB of unnecessary weight
         sourcemap: false,
         minify: 'esbuild',
-        // PROFESSIONAL FIX: Optimize for smaller bundle size
         target: 'es2020',
         cssMinify: true,
       },
@@ -71,8 +76,10 @@ export default defineConfig(({ mode }) => {
   }
 
   if (mode === 'cdn') {
-    // CDN/UMD build mode for use in HTML pages with <script> tags
     return {
+      define: {
+        'process.env.NODE_ENV': JSON.stringify('production'),
+      },
       plugins: [react()],
       build: {
         lib: {
@@ -82,12 +89,13 @@ export default defineConfig(({ mode }) => {
           fileName: () => 'authorly.umd.js',
         },
         rollupOptions: {
-          external: ['react', 'react-dom', 'react/jsx-runtime'],
+          external: ['react', 'react-dom', 'lucide-react', /^@excalidraw\/excalidraw(\/.*)?$/],
           output: {
+            inlineDynamicImports: true,
             globals: {
-              'react': 'React',
+              react: 'React',
               'react-dom': 'ReactDOM',
-              'react/jsx-runtime': 'React',
+              'lucide-react': 'LucideReact',
             } as Record<string, string>,
             assetFileNames: 'authorly.[ext]',
           },
@@ -107,7 +115,7 @@ export default defineConfig(({ mode }) => {
     };
   }
 
-  // Development mode
+  // Development & Vitest mode
   return {
     plugins: [react()],
     resolve: {

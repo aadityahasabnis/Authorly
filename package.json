@@ -1,10 +1,11 @@
 {
-  "name": "@aadityahasabnis/authorly",
+  "name": "authorly-editor",
   "version": "0.1.19",
   "description": "A rich text editor for authors, blogs, and documentation with clean, publish-ready output.",
+  "packageManager": "pnpm@11.22.0",
   "publishConfig": {
     "access": "public",
-    "registry": "https://npm.pkg.github.com"
+    "registry": "https://registry.npmjs.org"
   },
   "main": "dist/index.cjs.js",
   "module": "dist/index.esm.js",
@@ -30,7 +31,6 @@
     "dist/index.d.ts",
     "dist/authorly.css",
     "dist/renderer.css",
-    "dist/src/**/*.d.ts",
     "README.md",
     "CHANGELOG.md",
     "LICENSE"
@@ -40,39 +40,37 @@
     "build": "vite build --mode lib",
     "build:cdn": "vite build --mode cdn",
     "preview": "vite preview",
-    "lint": "eslint src --ext ts,tsx",
+    "lint": "eslint src test",
     "test": "vitest",
+    "test:run": "vitest run",
     "typecheck": "tsc --noEmit",
-    "prepublishOnly": "npm run build",
-    "publish:github": "npm version patch && npm publish",
-    "publish:npm": "npm pkg set name=authorly-editor && npm pkg set publishConfig.registry=https://registry.npmjs.org && npm publish && npm pkg set name=@aadityahasabnis/authorly && npm pkg set publishConfig.registry=https://npm.pkg.github.com"
+    "prepublishOnly": "pnpm run typecheck && pnpm run lint && pnpm exec vitest run --no-file-parallelism && pnpm run build"
   },
   "peerDependencies": {
     "@excalidraw/excalidraw": "^0.18.0",
     "lucide-react": "^0.577.0",
-    "react": ">=17.0.0 || ^19.0.0",
-    "react-dom": ">=17.0.0 || ^19.0.0"
+    "react": "^18.0.0 || ^19.0.0",
+    "react-dom": "^18.0.0 || ^19.0.0"
   },
-  "pnpm": {
-    "overrides": {
-      "react": "^19.2.4",
-      "react-dom": "^19.2.4"
+  "peerDependenciesMeta": {
+    "@excalidraw/excalidraw": {
+      "optional": true
     }
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "@excalidraw/excalidraw": "^0.18.0",
     "@testing-library/jest-dom": "^6.9.1",
     "@testing-library/react": "^16.3.2",
     "@types/node": "^25.2.3",
     "@types/react": "^19.2.14",
     "@types/react-dom": "^19.2.3",
-    "@typescript-eslint/eslint-plugin": "^8.55.0",
-    "@typescript-eslint/parser": "^8.55.0",
     "@vitejs/plugin-react": "^5.1.4",
     "eslint": "^10.0.0",
     "eslint-plugin-react": "^7.37.5",
     "eslint-plugin-react-hooks": "^7.0.1",
     "jsdom": "^28.1.0",
+    "lucide-react": "^0.577.0",
     "react": "^19.2.4",
     "react-dom": "^19.2.4",
     "typescript": "^5.9.3",
@@ -100,6 +98,7 @@
     "url": "https://github.com/aadityahasabnis/Authorly.git"
   },
   "dependencies": {
+    "dompurify": "^3.5.0",
     "prism-react-renderer": "^2.4.1"
   }
 }
