@@ -1,373 +1,540 @@
-/**
- * AuthorlyRenderer - Renders sanitized Authorly HTML content with syntax highlighting.
- *
- * Styling is provided by `src/styles/renderer.css` (single source of truth; imported
- * by the main entry point or via `import 'authorly-editor/styles/renderer.css'`).
- * Zero inline `<style>` tags are injected by default for strict CSP compatibility.
- */
-
-import React, { useMemo, useCallback, useEffect, useRef, useState } from 'react';
-import { Highlight, themes } from 'prism-react-renderer';
+import React, { useEffect, useMemo, useRef } from 'react';
+import type { AuthorlyDocument, BlockNode, ThemeMode } from '../core/model/types';
+import { assignHeadingIds } from '../core/model/ids';
+import { getBlockPlainText } from '../core/model/metrics';
+import { parseHtmlToDocument } from '../core/serialization/html-parser';
 import {
-  processHtml,
-  extractCodeLanguage,
-  resolvePrismLanguage,
-  type ProcessHtmlOptions,
-} from './process-html';
+  CALLOUT_ICON_SVGS,
+  CHEVRON_SVG,
+  serializeInlineToHtml,
+} from '../core/serialization/html-emitter';
+import { resolveVideoEmbed, sanitizeUrl } from '../core/serialization/sanitize-shared';
+import { getCodeLanguageLabel, getCodeLanguageSpec } from '../syntax/languages';
+import { highlightCodeToHtml } from '../syntax/prism-engine';
+import { MathRender, MermaidRender } from './lazy-embeds';
+import { attachCopyHandlers } from './process-html';
 
 export interface AuthorlyRendererProps {
-  /** HTML content to render */
-  html: string;
-  /** Enable dark mode */
+  /** Pass either canonical `document` OR `html` string. */
+  document?: AuthorlyDocument;
+  html?: string;
+  theme?: ThemeMode;
   darkMode?: boolean;
-  /** Custom class name */
-  className?: string;
-  /** Custom styles */
-  style?: React.CSSProperties;
-  /** Process code blocks with copy button */
   enableCodeCopy?: boolean;
-  /** Process checklist items with strikethrough */
-  enableChecklistStyles?: boolean;
-  /** Add IDs to headings for navigation */
   enableHeadingIds?: boolean;
-  /** Enable syntax highlighting for code blocks */
   enableSyntaxHighlighting?: boolean;
-  /** Class prefix for custom styling (validated safe identifier; defaults to 'cbr-content') */
-  classPrefix?: string;
+  className?: string;
+  style?: React.CSSProperties;
 }
-
-/** @deprecated Use AuthorlyRendererProps instead */
-export type ContentBlocksRendererProps = AuthorlyRendererProps;
-
-const SAFE_CLASS_PREFIX_REGEX = /^[a-zA-Z_][a-zA-Z0-9_-]*$/;
-
-function sanitizeClassPrefix(rawPrefix: string): string {
-  return SAFE_CLASS_PREFIX_REGEX.test(rawPrefix) ? rawPrefix : 'cbr-content';
-}
-
-function createCollisionProofNonce(content: string): string {
-  let attempt = 0;
-  let candidate = '__AUTHORLY_CB_';
-  while (content.includes(candidate)) {
-    attempt++;
-    candidate = `__AUTHORLY_CB${attempt}_`;
-  }
-  return candidate;
-}
-
-interface SyntaxHighlightedCodeProps {
-  code: string;
-  language: string;
-  darkMode: boolean;
-  enableCopy: boolean;
-}
-
-const SyntaxHighlightedCode: React.FC<SyntaxHighlightedCodeProps> = ({
-  code,
-  language,
-  darkMode,
-  enableCopy,
-}) => {
-  const [copyState, setCopyState] = useState<'idle' | 'copied' | 'error'>('idle');
-  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  useEffect(() => {
-    return () => {
-      if (timerRef.current) clearTimeout(timerRef.current);
-    };
-  }, []);
-
-  const handleCopy = useCallback(async () => {
-    if (timerRef.current) clearTimeout(timerRef.current);
-    if (typeof navigator === 'undefined' || !navigator.clipboard?.writeText) {
-      setCopyState('error');
-      timerRef.current = setTimeout(() => setCopyState('idle'), 2000);
-      return;
-    }
-    try {
-      await navigator.clipboard.writeText(code);
-      setCopyState('copied');
-    } catch {
-      setCopyState('error');
-    }
-    timerRef.current = setTimeout(() => setCopyState('idle'), 2000);
-  }, [code]);
-
-  const prismLanguage = resolvePrismLanguage(language) || 'text';
-  const displayLang = language && language !== 'text' && language !== 'plain' ? language : '';
-  const copyClassName =
-    copyState === 'copied'
-      ? 'cbr-code-copy cbr-code-copy--copied'
-      : copyState === 'error'
-        ? 'cbr-code-copy cbr-code-copy--error'
-        : 'cbr-code-copy';
-
-  return (
-    <div className="cbr-code-wrapper" data-language={displayLang || undefined}>
-      <div className="cbr-code-toolbar">
-        <div className="cbr-code-toolbar-left">
-          <div className="cbr-code-dots">
-            <span className="cbr-code-dot cbr-code-dot-red" />
-            <span className="cbr-code-dot cbr-code-dot-yellow" />
-            <span className="cbr-code-dot cbr-code-dot-green" />
-          </div>
-          {displayLang && <span className="cbr-code-lang">{displayLang}</span>}
-        </div>
-
-        {enableCopy && (
-          <button
-            type="button"
-            className={copyClassName}
-            data-react-copy="true"
-            onClick={handleCopy}
-            aria-label="Copy code"
-          >
-            {copyState === 'copied' ? (
-              <svg aria-hidden="true" width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
-              </svg>
-            ) : (
-              <svg aria-hidden="true" width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 5H6a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2v-1M8 5a2 2 0 002 2h2a2 2 0 002-2M8 5a2 2 0 012-2h2a2 2 0 012 2m0 0h2a2 2 0 012 2v3m2 4H10m0 0l3-3m-3 3l3 3" />
-              </svg>
-            )}
-            <span className="cbr-code-copy-label">
-              {copyState === 'copied' ? 'Copied!' : copyState === 'error' ? 'Failed' : 'Copy'}
-            </span>
-          </button>
-        )}
-      </div>
-
-      <Highlight
-        theme={darkMode ? themes.nightOwl : themes.github}
-        code={code.trim()}
-        language={prismLanguage}
-      >
-        {({ className: highlightClassName, style, tokens, getLineProps, getTokenProps }) => (
-          <pre
-            className={`cbr-code-block ${highlightClassName}`.trim()}
-            style={{ background: 'transparent', color: style.color }}
-          >
-            <code className="cbr-code-table">
-              {tokens.map((line, i) => {
-                const { className: lineClass, style: lineStyle, ...lineRest } = getLineProps({ line });
-                return (
-                  <span
-                    key={i}
-                    className={`cbr-code-line ${lineClass || ''}`.trim()}
-                    style={lineStyle}
-                    {...lineRest}
-                  >
-                    <span className="cbr-code-line-num">{i + 1}</span>
-                    <span className="cbr-code-line-content">
-                      {line.map((token, key) => (
-                        <span key={key} {...getTokenProps({ token })} />
-                      ))}
-                    </span>
-                  </span>
-                );
-              })}
-            </code>
-          </pre>
-        )}
-      </Highlight>
-    </div>
-  );
-};
 
 /**
- * AuthorlyRenderer - Renders sanitized HTML content using `renderer.css`.
+ * Single-pass, zero-hydration-flash React Renderer.
+ * - ZERO `<div>` splitting around `<pre><code>` (nested blocks inside quotes/lists/callouts/accordions never corrupt!).
+ * - ZERO `code.trim()` leading-indentation loss!
+ * - ZERO inline `<style>` tags (strict CSP friendly!).
+ * - Disabled checkboxes faithfully match `checked` state in read-only mode!
+ * - Empty video/image/linkPreview blocks emit nothing (no 290px blank boxes!).
+ * - Shares `prose.css` + `blocks.css` with Editor for 1:1 visual parity!
  */
 export const AuthorlyRenderer: React.FC<AuthorlyRendererProps> = ({
+  document: docProp,
   html,
-  darkMode = false,
-  className = '',
-  style,
+  theme,
+  darkMode,
   enableCodeCopy = true,
-  enableChecklistStyles = true,
   enableHeadingIds = true,
   enableSyntaxHighlighting = true,
-  classPrefix = 'cbr-content',
+  className = '',
+  style,
 }) => {
-  const safePrefix = sanitizeClassPrefix(classPrefix);
-  const copyTimersRef = useRef<Map<HTMLButtonElement, ReturnType<typeof setTimeout>>>(new Map());
+  const containerRef = useRef<HTMLDivElement>(null);
+  const resolvedTheme: ThemeMode = theme ?? (darkMode ? 'dark' : 'light');
+  const isDark = resolvedTheme === 'dark' || resolvedTheme === 'high-contrast';
 
-  useEffect(() => {
-    const timers = copyTimersRef.current;
-    return () => {
-      timers.forEach((timer) => clearTimeout(timer));
-      timers.clear();
-    };
-  }, []);
+  const doc = useMemo<AuthorlyDocument | null>(() => {
+    if (docProp) return docProp;
+    if (!html || !html.trim()) return null;
+    if (typeof DOMParser === 'undefined') return null;
+    return parseHtmlToDocument(html);
+  }, [docProp, html]);
 
-  // On SSR and initial hydration render, let processHtml handle syntax highlighting directly
-  // so markup matches verbatim (zero React hydration mismatch). Upgrade to React code blocks after mount.
-  const [isHydrated, setIsHydrated] = useState(false);
-  useEffect(() => {
-    setIsHydrated(true);
-  }, []);
-
-  const canParseInBrowser = isHydrated && typeof DOMParser !== 'undefined';
-  const useReactCodeBlocks = enableSyntaxHighlighting && canParseInBrowser;
-
-  const processedHtml = useMemo(() => {
-    return processHtml(html, {
-      enableCodeCopy,
-      enableChecklistStyles,
-      enableHeadingIds,
-      enableSyntaxHighlighting: enableSyntaxHighlighting && !canParseInBrowser,
-      _skipCodeBlocks: useReactCodeBlocks,
-      darkMode,
-    });
-  }, [
-    html,
-    enableCodeCopy,
-    enableChecklistStyles,
-    enableHeadingIds,
-    enableSyntaxHighlighting,
-    canParseInBrowser,
-    useReactCodeBlocks,
-    darkMode,
-  ]);
-
-  const content = useMemo(() => {
-    if (!useReactCodeBlocks) {
-      return <div dangerouslySetInnerHTML={{ __html: processedHtml }} />;
-    }
-
-    const parser = new DOMParser();
-    const doc = parser.parseFromString(processedHtml, 'text/html');
-    const codeBlocks = doc.querySelectorAll('pre code');
-
-    if (codeBlocks.length === 0) {
-      return <div dangerouslySetInnerHTML={{ __html: processedHtml }} />;
-    }
-
-    const nonce = createCollisionProofNonce(processedHtml);
-    const codeBlocksData: Array<{ code: string; language: string; placeholder: string }> = [];
-
-    codeBlocks.forEach((codeEl, index) => {
-      const pre = codeEl.parentElement;
-      if (pre && pre.tagName === 'PRE') {
-        const language = extractCodeLanguage(
-          { get: (name) => pre.getAttribute(name) },
-          { get: (name) => codeEl.getAttribute(name) },
-        );
-        const code = codeEl.textContent || '';
-        const placeholder = `${nonce}${index}__`;
-        codeBlocksData.push({ code, language, placeholder });
-
-        const placeholderNode = doc.createTextNode(placeholder);
-        pre.parentNode?.replaceChild(placeholderNode, pre);
+  const headingIdMap = useMemo(() => {
+    if (!doc || !enableHeadingIds) return new Map<string, string>();
+    const entries: Array<{ blockId: string; level: number; text: string; id?: string }> = [];
+    const visit = (blocks: BlockNode[]) => {
+      for (const b of blocks) {
+        if (b.type === 'heading' || b.type === 'toggleHeading') {
+          entries.push({
+            blockId: b.id,
+            level: Math.min(6, Math.max(1, Number(b.attrs.level) || 2)),
+            text: b.type === 'toggleHeading' ? String(b.attrs.title ?? '') : getBlockPlainText(b),
+            id: typeof b.attrs.slug === 'string' ? b.attrs.slug : undefined,
+          });
+        }
+        if (b.children) visit(b.children);
       }
-    });
+    };
+    visit(doc.blocks);
+    const assigned = assignHeadingIds(entries);
+    const map = new Map<string, string>();
+    for (const item of assigned) map.set(item.blockId, item.id);
+    return map;
+  }, [doc, enableHeadingIds]);
 
-    const htmlWithPlaceholders = doc.body.innerHTML;
-    const parts: React.ReactNode[] = [];
-    let remainingHtml = htmlWithPlaceholders;
+  useEffect(() => {
+    if (!containerRef.current || !enableCodeCopy) return;
+    return attachCopyHandlers(containerRef.current);
+  }, [enableCodeCopy, doc]);
 
-    codeBlocksData.forEach(({ code, language, placeholder }, index) => {
-      const splitIndex = remainingHtml.indexOf(placeholder);
-      if (splitIndex !== -1) {
-        const htmlBefore = remainingHtml.substring(0, splitIndex);
-        if (htmlBefore.trim()) {
-          parts.push(
-            <div key={`html-${index}`} dangerouslySetInnerHTML={{ __html: htmlBefore }} />,
+  const renderBlock = (block: BlockNode): React.ReactNode => {
+    switch (block.type) {
+      case 'paragraph': {
+        const align = typeof block.attrs.align === 'string' ? (block.attrs.align as React.CSSProperties['textAlign']) : undefined;
+        const tint = typeof block.attrs.tint === 'string' ? block.attrs.tint : undefined;
+        const variant = typeof block.attrs.variant === 'string' && block.attrs.variant !== 'default' ? `authorly-p-${block.attrs.variant}` : '';
+        return (
+          <p
+            key={block.id}
+            className={`authorly-p ${variant}`.trim()}
+            style={{ textAlign: align, backgroundColor: tint }}
+            dangerouslySetInnerHTML={{ __html: serializeInlineToHtml(block.content) }}
+          />
+        );
+      }
+
+      case 'heading': {
+        const level = Math.min(6, Math.max(1, Number(block.attrs.level) || 2)) as 1 | 2 | 3 | 4 | 5 | 6;
+        const Tag = `h${level}` as 'h1' | 'h2' | 'h3' | 'h4' | 'h5' | 'h6';
+        const align = typeof block.attrs.align === 'string' ? (block.attrs.align as React.CSSProperties['textAlign']) : undefined;
+        return (
+          <Tag
+            key={block.id}
+            id={headingIdMap.get(block.id)}
+            className={`authorly-h authorly-h${level}`}
+            style={{ textAlign: align }}
+            dangerouslySetInnerHTML={{ __html: serializeInlineToHtml(block.content) }}
+          />
+        );
+      }
+
+      case 'toggleHeading': {
+        const level = Math.min(6, Math.max(1, Number(block.attrs.level) || 2));
+        return (
+          <details
+            key={block.id}
+            id={headingIdMap.get(block.id)}
+            className={`authorly-toggle-heading authorly-toggle-h${level}`}
+            open={Boolean(block.attrs.open)}
+          >
+            <summary className="authorly-toggle-heading-summary">
+              <span dangerouslySetInnerHTML={{ __html: CHEVRON_SVG }} />
+              <span className="authorly-toggle-heading-text">{String(block.attrs.title ?? '')}</span>
+            </summary>
+            <div className="authorly-toggle-heading-body">
+              {(block.children ?? []).map(renderBlock)}
+            </div>
+          </details>
+        );
+      }
+
+      case 'quote': {
+        const variant = typeof block.attrs.variant === 'string' && block.attrs.variant !== 'default' ? `authorly-quote-${block.attrs.variant}` : '';
+        const citation = typeof block.attrs.citation === 'string' && block.attrs.citation.trim() ? block.attrs.citation.trim() : undefined;
+        const citationUrl = typeof block.attrs.citationUrl === 'string' ? sanitizeUrl(block.attrs.citationUrl, 'link') : '';
+        return (
+          <blockquote key={block.id} className={`authorly-quote ${variant}`.trim()}>
+            {(block.children ?? []).map(renderBlock)}
+            {citation && (
+              <cite className="authorly-quote-citation">
+                {citationUrl ? (
+                  <a href={citationUrl} target="_blank" rel="noopener noreferrer">
+                    {citation}
+                  </a>
+                ) : (
+                  citation
+                )}
+              </cite>
+            )}
+          </blockquote>
+        );
+      }
+
+      case 'list': {
+        const listType = block.attrs.listType === 'ordered' ? 'ordered' : block.attrs.listType === 'check' ? 'check' : 'bullet';
+        const ListTag = listType === 'ordered' ? 'ol' : 'ul';
+        const start = listType === 'ordered' && typeof block.attrs.start === 'number' && block.attrs.start !== 1 ? block.attrs.start : undefined;
+        return (
+          <ListTag
+            key={block.id}
+            start={start}
+            className={`authorly-list authorly-list-${listType}`}
+          >
+            {(block.children ?? []).map((item) => {
+              const checked = Boolean(item.attrs.checked);
+              if (listType === 'check') {
+                return (
+                  <li
+                    key={item.id}
+                    className={`authorly-checklist-item${checked ? ' authorly-checked' : ''}`}
+                    data-authorly-checked={checked ? 'true' : 'false'}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      disabled
+                      readOnly
+                      aria-label="Task item"
+                    />
+                    <div className="authorly-checklist-body">
+                      {(item.children ?? []).map(renderBlock)}
+                    </div>
+                  </li>
+                );
+              }
+              return (
+                <li key={item.id} className="authorly-list-item">
+                  {(item.children ?? []).map(renderBlock)}
+                </li>
+              );
+            })}
+          </ListTag>
+        );
+      }
+
+      case 'code': {
+        const spec = getCodeLanguageSpec(typeof block.attrs.language === 'string' ? block.attrs.language : 'plaintext');
+        const code = typeof block.attrs.code === 'string' ? block.attrs.code : '';
+        const filename = typeof block.attrs.filename === 'string' && block.attrs.filename.trim() ? block.attrs.filename.trim() : undefined;
+        const lineNumbers = Boolean(block.attrs.lineNumbers);
+        const wrapLines = Boolean(block.attrs.wrapLines);
+        const highlightLines = typeof block.attrs.highlightLines === 'string' ? block.attrs.highlightLines : undefined;
+        const diff = Boolean(block.attrs.diff);
+        const htmlBody = enableSyntaxHighlighting
+          ? highlightCodeToHtml(code, spec.id, { highlightLines, diff, lineNumbers })
+          : undefined;
+
+        return (
+          <figure
+            key={block.id}
+            className={`authorly-code-card${wrapLines ? ' authorly-code-wrap' : ''}`}
+            data-authorly-language={spec.id}
+          >
+            <div className="authorly-code-header">
+              <span className="authorly-code-dots" aria-hidden="true">
+                <span />
+                <span />
+                <span />
+              </span>
+              <span className="authorly-code-label">{filename ?? getCodeLanguageLabel(spec.id)}</span>
+              {filename && <span className="authorly-code-lang-pill">{getCodeLanguageLabel(spec.id)}</span>}
+              {enableCodeCopy && (
+                <button
+                  type="button"
+                  className="authorly-code-copy"
+                  data-authorly-copy="code"
+                  aria-label="Copy code"
+                >
+                  Copy
+                </button>
+              )}
+            </div>
+            <pre className="authorly-code-pre" tabIndex={0}>
+              {htmlBody !== undefined ? (
+                <code className={`language-${spec.id}`} dangerouslySetInnerHTML={{ __html: htmlBody }} />
+              ) : (
+                <code className={`language-${spec.id}`}>{code}</code>
+              )}
+            </pre>
+          </figure>
+        );
+      }
+
+      case 'callout': {
+        const rawType = String(block.attrs.calloutType ?? 'info');
+        const calloutType = (['info', 'note', 'tip', 'success', 'warning', 'error'].includes(rawType)
+          ? rawType
+          : 'info') as keyof typeof CALLOUT_ICON_SVGS;
+        const title = typeof block.attrs.title === 'string' && block.attrs.title.trim() ? block.attrs.title.trim() : undefined;
+        const customIcon = typeof block.attrs.icon === 'string' && block.attrs.icon.trim() ? block.attrs.icon.trim() : undefined;
+        return (
+          <aside
+            key={block.id}
+            role="note"
+            className={`authorly-callout authorly-callout-${calloutType}`}
+            data-authorly-callout-type={calloutType}
+          >
+            {customIcon ? (
+              <span className="authorly-callout-icon" aria-hidden="true">{customIcon}</span>
+            ) : (
+              <span
+                className="authorly-callout-icon"
+                aria-hidden="true"
+                dangerouslySetInnerHTML={{ __html: CALLOUT_ICON_SVGS[calloutType] }}
+              />
+            )}
+            <div className="authorly-callout-content">
+              {title && <div className="authorly-callout-title">{title}</div>}
+              <div className="authorly-callout-body">
+                {(block.children ?? []).map(renderBlock)}
+              </div>
+            </div>
+          </aside>
+        );
+      }
+
+      case 'accordion':
+        return (
+          <details key={block.id} className="authorly-accordion" open={Boolean(block.attrs.open)}>
+            <summary className="authorly-accordion-summary">
+              <span className="authorly-accordion-title">{String(block.attrs.title ?? 'Accordion')}</span>
+              <span dangerouslySetInnerHTML={{ __html: CHEVRON_SVG }} />
+            </summary>
+            <div className="authorly-accordion-body">
+              {(block.children ?? []).map(renderBlock)}
+            </div>
+          </details>
+        );
+
+      case 'table': {
+        const rows = block.children ?? [];
+        const hasHeaderRow = block.attrs.hasHeaderRow !== false;
+        const headRows = hasHeaderRow && rows.length > 0 ? [rows[0]] : [];
+        const bodyRows = hasHeaderRow && rows.length > 0 ? rows.slice(1) : rows;
+        const caption = typeof block.attrs.caption === 'string' && block.attrs.caption.trim() ? block.attrs.caption.trim() : undefined;
+
+        const renderRow = (row: BlockNode, isHeader: boolean) => (
+          <tr key={row.id}>
+            {(row.children ?? []).map((cell) => {
+              const Tag = isHeader || cell.attrs.header ? 'th' : 'td';
+              return (
+                <Tag
+                  key={cell.id}
+                  colSpan={typeof cell.attrs.colSpan === 'number' && cell.attrs.colSpan > 1 ? cell.attrs.colSpan : undefined}
+                  rowSpan={typeof cell.attrs.rowSpan === 'number' && cell.attrs.rowSpan > 1 ? cell.attrs.rowSpan : undefined}
+                  scope={Tag === 'th' ? (isHeader ? 'col' : 'row') : undefined}
+                  style={{
+                    textAlign: typeof cell.attrs.align === 'string' ? (cell.attrs.align as React.CSSProperties['textAlign']) : undefined,
+                    backgroundColor: typeof cell.attrs.bgColor === 'string' ? cell.attrs.bgColor : undefined,
+                    verticalAlign: typeof cell.attrs.valign === 'string' ? (cell.attrs.valign as React.CSSProperties['verticalAlign']) : undefined,
+                  }}
+                >
+                  {(cell.children ?? []).map(renderBlock)}
+                </Tag>
+              );
+            })}
+          </tr>
+        );
+
+        return (
+          <div key={block.id} className="authorly-table-scroll">
+            <table className={`authorly-table${block.attrs.striped ? ' authorly-table-striped' : ''}`}>
+              {caption && <caption>{caption}</caption>}
+              {headRows.length > 0 && <thead>{headRows.map((r) => renderRow(r, true))}</thead>}
+              {bodyRows.length > 0 && <tbody>{bodyRows.map((r) => renderRow(r, false))}</tbody>}
+            </table>
+          </div>
+        );
+      }
+
+      case 'columns':
+        return (
+          <div
+            key={block.id}
+            className={`authorly-columns authorly-gap-${String(block.attrs.gap ?? 'md')}`}
+            data-authorly-stack={block.attrs.stackOnMobile !== false ? 'true' : 'false'}
+          >
+            {(block.children ?? []).map((col) => (
+              <div
+                key={col.id}
+                className="authorly-column"
+                style={typeof col.attrs.width === 'number' ? { flex: `0 0 ${col.attrs.width}%` } : undefined}
+              >
+                {(col.children ?? []).map(renderBlock)}
+              </div>
+            ))}
+          </div>
+        );
+
+      case 'divider': {
+        const dStyle = String(block.attrs.style ?? 'solid');
+        const label = typeof block.attrs.label === 'string' && block.attrs.label.trim() ? block.attrs.label.trim() : undefined;
+        if (label) {
+          return (
+            <div key={block.id} role="separator" className={`authorly-divider authorly-divider-${dStyle} authorly-divider-labeled`}>
+              <span>{label}</span>
+            </div>
           );
         }
+        return <hr key={block.id} className={`authorly-divider authorly-divider-${dStyle}`} />;
+      }
 
-        parts.push(
-          <SyntaxHighlightedCode
-            key={`code-${index}`}
-            code={code}
-            language={language}
-            darkMode={darkMode}
-            enableCopy={enableCodeCopy}
-          />,
+      case 'image': {
+        const src = sanitizeUrl(String(block.attrs.src ?? ''), 'image');
+        if (!src) return null;
+        const align = String(block.attrs.align ?? 'center');
+        const widthPercent = typeof block.attrs.widthPercent === 'number' && block.attrs.widthPercent < 100 ? `${block.attrs.widthPercent}%` : undefined;
+        const img = (
+          <img
+            src={src}
+            alt={String(block.attrs.alt ?? '')}
+            loading="lazy"
+            decoding="async"
+            width={typeof block.attrs.width === 'number' ? block.attrs.width : undefined}
+            height={typeof block.attrs.height === 'number' ? block.attrs.height : undefined}
+            srcSet={typeof block.attrs.srcset === 'string' ? block.attrs.srcset : undefined}
+            sizes={typeof block.attrs.sizes === 'string' ? block.attrs.sizes : undefined}
+            style={widthPercent ? { width: widthPercent } : undefined}
+          />
+        );
+        const href = typeof block.attrs.href === 'string' ? sanitizeUrl(block.attrs.href, 'link') : '';
+        return (
+          <figure key={block.id} className={`authorly-figure authorly-image-figure authorly-align-${align}`}>
+            {href ? (
+              <a href={href} target="_blank" rel="noopener noreferrer">
+                {img}
+              </a>
+            ) : (
+              img
+            )}
+            {typeof block.attrs.caption === 'string' && block.attrs.caption.trim() && (
+              <figcaption>{block.attrs.caption}</figcaption>
+            )}
+          </figure>
+        );
+      }
+
+      case 'video': {
+        const resolved = resolveVideoEmbed(String(block.attrs.src ?? ''));
+        if (!resolved) return null; // Never render 290px blank box in published output!
+        const ratio = String(block.attrs.aspectRatio ?? '16:9').replace(':', ' / ');
+        const align = String(block.attrs.align ?? 'center');
+        return (
+          <figure key={block.id} className={`authorly-figure authorly-video-figure authorly-align-${align}`}>
+            <div className="authorly-video-frame" style={{ aspectRatio: ratio }}>
+              {resolved.kind === 'iframe' ? (
+                <iframe
+                  src={resolved.src}
+                  title="Embedded video"
+                  sandbox="allow-scripts allow-same-origin allow-presentation allow-popups"
+                  referrerPolicy="strict-origin-when-cross-origin"
+                  loading="lazy"
+                  allowFullScreen
+                />
+              ) : (
+                <video
+                  src={resolved.src}
+                  preload="metadata"
+                  controls={block.attrs.controls !== false}
+                  loop={Boolean(block.attrs.loop)}
+                  muted={Boolean(block.attrs.muted)}
+                  poster={typeof block.attrs.poster === 'string' ? sanitizeUrl(block.attrs.poster, 'image') || undefined : undefined}
+                />
+              )}
+            </div>
+            {typeof block.attrs.caption === 'string' && block.attrs.caption.trim() && (
+              <figcaption>{block.attrs.caption}</figcaption>
+            )}
+          </figure>
+        );
+      }
+
+      case 'linkPreview': {
+        const url = sanitizeUrl(String(block.attrs.url ?? ''), 'link');
+        if (!url) return null;
+        const layout = block.attrs.layout === 'compact' ? 'compact' : 'card';
+        const title = String(block.attrs.title ?? '').trim() || url;
+        const desc = typeof block.attrs.description === 'string' ? block.attrs.description.trim() : '';
+        const image = typeof block.attrs.image === 'string' ? sanitizeUrl(block.attrs.image, 'image') : '';
+        const siteName = typeof block.attrs.siteName === 'string' ? block.attrs.siteName.trim() : '';
+        const favicon = typeof block.attrs.favicon === 'string' ? sanitizeUrl(block.attrs.favicon, 'image') : '';
+        return (
+          <div key={block.id} className={`authorly-link-preview authorly-link-preview-${layout}`}>
+            <a className="authorly-lp-anchor" href={url} target="_blank" rel="noopener noreferrer">
+              <div className="authorly-lp-body">
+                <div className="authorly-lp-title">{title}</div>
+                {desc && <p className="authorly-lp-desc">{desc}</p>}
+                <div className="authorly-lp-meta">
+                  {favicon && <img className="authorly-lp-favicon" src={favicon} alt="" loading="lazy" />}
+                  <span>{siteName || url}</span>
+                </div>
+              </div>
+              {image && (
+                <div className="authorly-lp-media">
+                  <img src={image} alt="" loading="lazy" decoding="async" />
+                </div>
+              )}
+            </a>
+          </div>
+        );
+      }
+
+      case 'excalidraw': {
+        const imgUrl =
+          sanitizeUrl(String(block.attrs.imageUrl ?? ''), 'image') ||
+          sanitizeUrl(String(block.attrs.imageDataUrl ?? ''), 'image');
+        if (!imgUrl) return null;
+        return (
+          <figure key={block.id} className="authorly-figure authorly-excalidraw-figure">
+            <img src={imgUrl} alt="Excalidraw diagram" loading="lazy" decoding="async" />
+            {typeof block.attrs.caption === 'string' && block.attrs.caption.trim() && (
+              <figcaption>{block.attrs.caption}</figcaption>
+            )}
+          </figure>
+        );
+      }
+
+      case 'math':
+        return (
+          <div key={block.id} className="authorly-math-block" role="math" aria-label={String(block.attrs.latex ?? '')}>
+            <MathRender latex={String(block.attrs.latex ?? '')} displayMode />
+          </div>
         );
 
-        remainingHtml = remainingHtml.substring(splitIndex + placeholder.length);
-      }
-    });
+      case 'mermaid':
+        return (
+          <MermaidRender
+            key={block.id}
+            code={String(block.attrs.code ?? '')}
+            darkMode={isDark}
+            caption={typeof block.attrs.caption === 'string' ? block.attrs.caption : undefined}
+          />
+        );
 
-    if (remainingHtml.trim()) {
-      parts.push(<div key="html-end" dangerouslySetInnerHTML={{ __html: remainingHtml }} />);
+      default:
+        return null;
     }
-
-    return <>{parts}</>;
-  }, [processedHtml, useReactCodeBlocks, darkMode, enableCodeCopy]);
-
-  const handleContainerClick = useCallback((e: React.MouseEvent<HTMLDivElement>) => {
-    const target = e.target as HTMLElement | null;
-    const copyBtn = target?.closest?.('.cbr-code-copy') as HTMLButtonElement | null;
-    if (!copyBtn) return;
-
-    // React-rendered buttons already have their own onClick handler
-    if (copyBtn.hasAttribute('data-react-copy')) return;
-
-    const wrapper = copyBtn.closest('.cbr-code-wrapper');
-    const codeText =
-      wrapper?.getAttribute('data-code') ??
-      wrapper?.querySelector('code')?.textContent ??
-      '';
-
-    const labelEl = copyBtn.querySelector('.cbr-code-copy-label');
-    const setStatus = (state: 'copied' | 'error') => {
-      const existingTimer = copyTimersRef.current.get(copyBtn);
-      if (existingTimer) clearTimeout(existingTimer);
-
-      copyBtn.classList.remove('cbr-code-copy--copied', 'cbr-code-copy--error');
-      copyBtn.classList.add(state === 'copied' ? 'cbr-code-copy--copied' : 'cbr-code-copy--error');
-      if (labelEl) {
-        labelEl.textContent = state === 'copied' ? 'Copied!' : 'Failed';
-      }
-
-      const timer = setTimeout(() => {
-        copyBtn.classList.remove('cbr-code-copy--copied', 'cbr-code-copy--error');
-        if (labelEl) {
-          labelEl.textContent = 'Copy';
-        }
-        copyTimersRef.current.delete(copyBtn);
-      }, 2000);
-      copyTimersRef.current.set(copyBtn, timer);
-    };
-
-    if (typeof navigator === 'undefined' || !navigator.clipboard?.writeText) {
-      setStatus('error');
-      return;
-    }
-
-    navigator.clipboard.writeText(codeText).then(
-      () => setStatus('copied'),
-      () => setStatus('error'),
-    );
-  }, []);
-
-  const rootClassName = [
-    safePrefix,
-    darkMode ? 'cbr-dark' : '',
-    className,
-  ]
-    .filter(Boolean)
-    .join(' ');
-
-  if (!html) {
-    return (
-      <div className={rootClassName} style={style}>
-        <p className="cbr-empty">No content to display</p>
-      </div>
-    );
-  }
+  };
 
   return (
-    <div className={rootClassName} style={style} onClick={handleContainerClick}>
-      {content}
+    <div
+      ref={containerRef}
+      className={`authorly-renderer authorly-prose ${className}`.trim()}
+      data-authorly-theme={resolvedTheme}
+      style={style}
+    >
+      {doc ? (
+        <>
+          {doc.blocks.map(renderBlock)}
+          {doc.footnotes && Object.keys(doc.footnotes).length > 0 && (
+            <section className="authorly-footnotes" aria-label="Footnotes">
+              <ol>
+                {Object.entries(doc.footnotes).map(([key, blocks]) => (
+                  <li key={key} id={`fn-${key}`}>
+                    {blocks.map(renderBlock)}
+                    <a className="authorly-footnote-backref" href={`#fnref-${key}`} aria-label="Back to reference">
+                      ↩
+                    </a>
+                  </li>
+                ))}
+              </ol>
+            </section>
+          )}
+        </>
+      ) : (
+        html && <div dangerouslySetInnerHTML={{ __html: html }} />
+      )}
     </div>
   );
 };
 
-/** @deprecated Use AuthorlyRenderer instead */
-export const ContentBlocksRenderer = AuthorlyRenderer;
-
-export { processHtml, type ProcessHtmlOptions };
 export default AuthorlyRenderer;
