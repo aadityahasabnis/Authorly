@@ -1,99 +1,26 @@
-/**
- * Core exports (Explicit Named Exports)
- */
+export * from './model/types';
+export * from './model/ids';
+export * from './model/schema';
+export * from './model/metrics';
+export * from './model/traversal';
 
-export type {
-  BlockType,
-  HeadingLevel,
-  InlineFormat,
-  CalloutType,
-  BlockDefinition,
-  BaseBlockData,
-  ParagraphData,
-  HeadingData,
-  ListData,
-  ListItem,
-  QuoteData,
-  CodeData,
-  ImageData,
-  VideoData,
-  DividerData,
-  CalloutData,
-  AccordionData,
-  TableData,
-  TableRow,
-  TableCell,
-  DateData,
-  LinkPreviewMeta,
-  LinkPreviewBlockData,
-  ExcalidrawData,
-  BlockData,
-  EditorConfig,
-  HistoryEntry,
-  EditorState,
-  CommandName,
-  Command,
-  EditorInstance,
-  EditorEvents,
-  Point,
-  Rect,
-  DragState,
-  AuthorlyEditorProps,
-  ContentBlocksEditorProps,
-  ToolbarProps,
-  BlockMenuProps,
-} from './types';
-export { blockRegistry, createBlockRegistry, BlockRegistry } from './block-registry';
-export {
-  getSelectionState,
-  saveSelection,
-  restoreSelection,
-  getSelectedText,
-  getSelectedHtml,
-  isSelectionInElement,
-  isMultiBlockSelection,
-  selectAllInElement,
-  collapseToStart,
-  collapseToEnd,
-  setCursorPosition,
-  getCursorOffset,
-  isCursorAtStart,
-  isCursorAtEnd,
-  moveCursorToStart,
-  moveCursorToEnd,
-  wrapSelection,
-  unwrapElement,
-  findElementsInSelection,
-  captureCursorPosition,
-  restoreCursorPosition,
-  type SelectionState,
-  type CursorPosition,
-} from './selection';
-export {
-  isFormatActive,
-  toggleFormat,
-  toggleBold,
-  toggleItalic,
-  toggleUnderline,
-  toggleStrikethrough,
-  toggleInlineCode,
-  insertLink,
-  removeLink,
-  setTextColor,
-  setHighlightColor,
-  setFontFamily,
-  setFontSize,
-  setAlignment,
-  clearFormatting,
-  insertBlock,
-  deleteBlock,
-  moveBlockUp,
-  moveBlockDown,
-  duplicateBlock,
-  transformBlock,
-  mergeBlocks,
-  splitBlock,
-  indentBlock,
-  outdentBlock,
-  createCommandExecutor,
-} from './commands';
+export * from './state/operations';
+export * from './state/transaction';
+export * from './state/history';
+export * from './state/store';
+
+export * from './registry/create-registry';
+export * from './registry/default-blocks';
+
+export * from './commands/bus';
+export * from './commands/list-ops';
+export * from './commands/table-ops';
+
+export * from './serialization/sanitize-shared';
+export * from './serialization/sanitize-browser';
+export * from './serialization/html-emitter';
+export * from './serialization/html-parser';
+export * from './serialization/clipboard';
+
+export * from './storage';
+export * from '../syntax';
