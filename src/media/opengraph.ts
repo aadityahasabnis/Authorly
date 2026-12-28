@@ -1,224 +1,119 @@
-/**
- * OpenGraph / Link Preview Utilities (Canonical: `src/media/opengraph.ts`)
- *
- * Uses an explicit opt-in backend fetcher (`onFetchLinkPreview` / `fetcher`)
- * with an honest URL-derived fallback card — never fakes scraping.
- */
+import type { LinkPreviewFetcher, LinkPreviewMeta } from '../core/model/types';
+import { sanitizeUrl } from '../core/serialization/sanitize-shared';
 
-import { sanitizeUrl } from '../serialization/sanitize';
-import type { LinkPreviewMeta } from '../core/types';
-
-export type LinkPreviewData = LinkPreviewMeta;
-
-const MAX_CACHE_ENTRIES = 100;
-const previewCache = new Map<string, LinkPreviewData>();
-
-function cacheSet(key: string, value: LinkPreviewData): void {
-  if (previewCache.has(key)) {
-    previewCache.delete(key);
-  } else if (previewCache.size >= MAX_CACHE_ENTRIES) {
-    const oldestKey = previewCache.keys().next().value;
-    if (oldestKey !== undefined) {
-      previewCache.delete(oldestKey);
-    }
-  }
-  previewCache.set(key, value);
+interface CacheEntry {
+  meta: LinkPreviewMeta;
+  expiresAt: number;
 }
 
-/**
- * Check if URL is a valid http/https URL.
- */
-export function isValidUrl(url: string): boolean {
+export interface LinkPreviewClientOptions {
+  fetcher?: LinkPreviewFetcher;
+  apiEndpoint?: string;
+  ttlMs?: number;
+  maxEntries?: number;
+}
+
+export function buildFallbackLinkPreview(rawUrl: string): LinkPreviewMeta {
+  const safeUrl = sanitizeUrl(rawUrl, 'link') || rawUrl;
   try {
-    const parsed = new URL(url);
-    return parsed.protocol === 'http:' || parsed.protocol === 'https:';
-  } catch {
-    return false;
-  }
-}
-
-/**
- * Normalize URL safely: rejects dangerous schemes (e.g. `javascript:`, `data:`)
- * instead of silently prefixing `https://javascript:...`.
- */
-export function normalizeUrl(rawUrl: string): string {
-  const trimmed = (rawUrl || '').trim();
-  if (!trimmed) return '';
-
-  // eslint-disable-next-line no-control-regex
-  const schemeProbe = trimmed.replace(/[\u0000-\u0020]+/g, '');
-  const schemeMatch = schemeProbe.match(/^([a-zA-Z][a-zA-Z0-9+.-]*):/);
-  if (schemeMatch) {
-    const scheme = schemeMatch[1].toLowerCase();
-    if (scheme === 'http' || scheme === 'https') {
-      return sanitizeUrl(trimmed, 'link') || '';
-    }
-    // Reject non-http(s) schemes instead of turning javascript: into https://javascript:
-    return '';
-  }
-
-  if (trimmed.startsWith('/') && !trimmed.startsWith('//')) {
-    return '';
-  }
-
-  const candidate = trimmed.startsWith('//') ? `https:${trimmed}` : `https://${trimmed}`;
-  return sanitizeUrl(candidate, 'link') || '';
-}
-
-/**
- * Detect whether a URL matches supported video embed providers
- * (YouTube watch/shorts/embed/live, youtu.be, Vimeo, Dailymotion).
- */
-export function isVideoUrl(url: string): boolean {
-  const normalized = normalizeUrl(url);
-  if (!normalized) return false;
-  const videoPatterns = [
-    /(?:youtube\.com|youtube-nocookie\.com)\/(?:watch\?|shorts\/|embed\/|live\/)/i,
-    /youtu\.be\/[a-zA-Z0-9_-]+/i,
-    /(?:www\.|player\.)?vimeo\.com\/(?:video\/)?\d+/i,
-    /(?:www\.|geo\.)?dailymotion\.com\/(?:embed\/)?video\/[a-zA-Z0-9]+/i,
-  ];
-  return videoPatterns.some((pattern) => pattern.test(normalized));
-}
-
-export interface FetchLinkPreviewOptions {
-  /** Optional consumer-supplied backend adapter for real OpenGraph metadata */
-  fetcher?: (url: string, signal?: AbortSignal) => Promise<LinkPreviewData | null>;
-  /** Optional AbortSignal for canceling in-flight requests */
-  signal?: AbortSignal;
-}
-
-/**
- * Fetch link preview via optional backend adapter, falling back to an honest
- * URL-derived card (domain + path title) when no adapter is configured.
- */
-export async function fetchLinkPreview(
-  url: string,
-  options: FetchLinkPreviewOptions = {},
-): Promise<LinkPreviewData | null> {
-  const normalizedUrl = normalizeUrl(url);
-  if (!normalizedUrl || !isValidUrl(normalizedUrl)) return null;
-
-  if (options.signal?.aborted) return null;
-
-  const cached = previewCache.get(normalizedUrl);
-  if (cached && !options.fetcher) {
-    return cached;
-  }
-
-  if (options.fetcher) {
-    try {
-      const result = await options.fetcher(normalizedUrl, options.signal);
-      if (result) {
-        const safeResult: LinkPreviewData = {
-          url: sanitizeUrl(result.url || normalizedUrl, 'link') || normalizedUrl,
-          title: typeof result.title === 'string' ? result.title : undefined,
-          description: typeof result.description === 'string' ? result.description : undefined,
-          image: result.image ? sanitizeUrl(result.image, 'image') || undefined : undefined,
-          favicon: result.favicon ? sanitizeUrl(result.favicon, 'image') || undefined : undefined,
-          siteName: typeof result.siteName === 'string' ? result.siteName : undefined,
-        };
-        cacheSet(normalizedUrl, safeResult);
-        return safeResult;
-      }
-    } catch (error) {
-      if (error instanceof Error && error.name === 'AbortError') {
-        return null;
-      }
-      // Fall through to honest URL fallback card
-    }
-  }
-
-  try {
-    const urlObj = new URL(normalizedUrl);
-    const slug = urlObj.pathname.split('/').filter(Boolean).pop();
-    let decodedSlug = slug || '';
-    if (slug) {
-      try {
-        decodedSlug = decodeURIComponent(slug);
-      } catch {
-        decodedSlug = slug;
-      }
-    }
-    const fallback: LinkPreviewData = {
-      url: normalizedUrl,
-      siteName: urlObj.hostname.replace(/^www\./, ''),
-      title: decodedSlug ? decodedSlug.replace(/[-_]+/g, ' ') : urlObj.hostname.replace(/^www\./, ''),
+    const parsed = new URL(safeUrl);
+    const slug = parsed.pathname
+      .split('/')
+      .filter(Boolean)
+      .pop()
+      ?.replace(/[-_]+/g, ' ')
+      .replace(/\.[a-z0-9]+$/i, '');
+    const title = slug ? slug.charAt(0).toUpperCase() + slug.slice(1) : parsed.hostname.replace(/^www\./, '');
+    return {
+      url: safeUrl,
+      title,
+      siteName: parsed.hostname.replace(/^www\./, ''),
     };
-    cacheSet(normalizedUrl, fallback);
-    return fallback;
   } catch {
-    return null;
+    return { url: safeUrl, title: safeUrl };
   }
 }
 
 /**
- * Fetch OpenGraph metadata from an explicit backend API endpoint.
+ * Per-instance LinkPreview client with TRUE LRU cache, TTL expiry, and in-flight request deduplication.
+ * Zero module-global mutable Map (safe for SSR & multi-tenant apps!).
  */
-export async function fetchLinkPreviewFromBackend(
-  url: string,
-  apiEndpoint: string,
-  signal?: AbortSignal,
-): Promise<LinkPreviewData | null> {
-  const normalizedUrl = normalizeUrl(url);
-  if (!normalizedUrl || !isValidUrl(normalizedUrl)) return null;
+export function createLinkPreviewClient(options: LinkPreviewClientOptions = {}) {
+  const ttlMs = options.ttlMs ?? 5 * 60_000;
+  const maxEntries = options.maxEntries ?? 100;
+  const cache = new Map<string, CacheEntry>();
+  const inflight = new Map<string, Promise<LinkPreviewMeta>>();
 
-  try {
-    const sep = apiEndpoint.includes('?') ? '&' : '?';
-    const response = await fetch(`${apiEndpoint}${sep}url=${encodeURIComponent(normalizedUrl)}`, {
-      signal,
-    });
-    if (!response.ok) {
-      throw new Error(`HTTP error ${response.status}`);
-    }
-    const raw = (await response.json()) as Partial<LinkPreviewData>;
-    const data: LinkPreviewData = {
-      url: sanitizeUrl(raw.url || normalizedUrl, 'link') || normalizedUrl,
-      title: typeof raw.title === 'string' ? raw.title : undefined,
-      description: typeof raw.description === 'string' ? raw.description : undefined,
-      image: raw.image ? sanitizeUrl(raw.image, 'image') || undefined : undefined,
-      favicon: raw.favicon ? sanitizeUrl(raw.favicon, 'image') || undefined : undefined,
-      siteName: typeof raw.siteName === 'string' ? raw.siteName : undefined,
-    };
-    cacheSet(normalizedUrl, data);
-    return data;
-  } catch {
-    return null;
-  }
-}
+  const fetcher: LinkPreviewFetcher | undefined =
+    options.fetcher ??
+    (options.apiEndpoint
+      ? async (url, signal) => {
+          const endpoint = `${options.apiEndpoint}?url=${encodeURIComponent(url)}`;
+          const res = await fetch(endpoint, { signal });
+          if (!res.ok) return null;
+          return (await res.json()) as LinkPreviewMeta;
+        }
+      : undefined);
 
-/**
- * Extract domain from URL for display.
- */
-export function extractDomain(url: string): string {
-  const normalized = normalizeUrl(url);
-  if (!normalized) return '';
-  try {
-    return new URL(normalized).hostname.replace(/^www\./, '');
-  } catch {
-    return '';
-  }
-}
+  return {
+    async fetch(rawUrl: string, signal?: AbortSignal): Promise<LinkPreviewMeta> {
+      const safeUrl = sanitizeUrl(rawUrl, 'link');
+      if (!safeUrl) {
+        throw new Error('Please enter a valid http:// or https:// URL.');
+      }
 
-/**
- * Optional Google favicon helper — NOT called automatically to avoid leaking
- * visited domains to third parties unless explicitly opted in.
- */
-export function getFaviconUrl(url: string, options: { allowExternalService?: boolean } = {}): string {
-  if (!options.allowExternalService) return '';
-  const normalized = normalizeUrl(url);
-  if (!normalized) return '';
-  try {
-    const urlObj = new URL(normalized);
-    return `https://www.google.com/s2/favicons?domain=${encodeURIComponent(urlObj.hostname)}&sz=32`;
-  } catch {
-    return '';
-  }
-}
+      const now = Date.now();
+      const cached = cache.get(safeUrl);
+      if (cached && cached.expiresAt > now) {
+        // Refresh LRU recency
+        cache.delete(safeUrl);
+        cache.set(safeUrl, cached);
+        return cached.meta;
+      }
 
-/**
- * Clear preview cache.
- */
-export function clearPreviewCache(): void {
-  previewCache.clear();
+      if (!fetcher) {
+        return buildFallbackLinkPreview(safeUrl);
+      }
+
+      const pending = inflight.get(safeUrl);
+      if (pending) return pending;
+
+      const promise = (async () => {
+        try {
+          const meta = await fetcher(safeUrl, signal);
+          if (meta) {
+            const normalized: LinkPreviewMeta = {
+              url: safeUrl,
+              title: meta.title?.trim() || buildFallbackLinkPreview(safeUrl).title,
+              description: meta.description?.trim(),
+              image: meta.image ? sanitizeUrl(meta.image, 'image') || undefined : undefined,
+              siteName: meta.siteName?.trim() || buildFallbackLinkPreview(safeUrl).siteName,
+              favicon: meta.favicon ? sanitizeUrl(meta.favicon, 'image') || undefined : undefined,
+              author: meta.author?.trim(),
+              publishedTime: meta.publishedTime?.trim(),
+            };
+            if (cache.size >= maxEntries) {
+              const oldest = cache.keys().next().value;
+              if (oldest) cache.delete(oldest);
+            }
+            cache.set(safeUrl, { meta: normalized, expiresAt: Date.now() + ttlMs });
+            return normalized;
+          }
+          // Preserve stale valid cache over overwriting with fallback on transient null
+          return cached ? cached.meta : buildFallbackLinkPreview(safeUrl);
+        } catch {
+          return cached ? cached.meta : buildFallbackLinkPreview(safeUrl);
+        } finally {
+          inflight.delete(safeUrl);
+        }
+      })();
+
+      inflight.set(safeUrl, promise);
+      return promise;
+    },
+    clear() {
+      cache.clear();
+      inflight.clear();
+    },
+  };
 }
