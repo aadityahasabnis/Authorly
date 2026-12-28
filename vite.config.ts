@@ -2,9 +2,8 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import dts from 'vite-plugin-dts';
-import path from 'path';
-import { fileURLToPath } from 'url';
-import { copyFileSync, existsSync } from 'fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -16,8 +15,27 @@ const LIB_EXTERNALS: (string | RegExp)[] = [
   'lucide-react',
   'dompurify',
   'prism-react-renderer',
+  '@floating-ui/dom',
+  'parse5',
   /^@excalidraw\/excalidraw(\/.*)?$/,
+  /^katex(\/.*)?$/,
+  /^mermaid(\/.*)?$/,
+  /^yjs(\/.*)?$/,
 ];
+
+const ENTRY_POINTS = {
+  index: path.resolve(__dirname, 'src/index.ts'),
+  core: path.resolve(__dirname, 'src/core/index.ts'),
+  react: path.resolve(__dirname, 'src/react/index.ts'),
+  renderer: path.resolve(__dirname, 'src/renderer/index.ts'),
+  toc: path.resolve(__dirname, 'src/toc/index.ts'),
+  markdown: path.resolve(__dirname, 'src/markdown/index.ts'),
+  pdf: path.resolve(__dirname, 'src/pdf/index.ts'),
+  media: path.resolve(__dirname, 'src/media/index.ts'),
+  excalidraw: path.resolve(__dirname, 'src/excalidraw/index.ts'),
+  collab: path.resolve(__dirname, 'src/collab/index.ts'),
+  server: path.resolve(__dirname, 'src/server/index.ts'),
+};
 
 export default defineConfig(({ mode }) => {
   if (mode === 'lib') {
@@ -26,46 +44,21 @@ export default defineConfig(({ mode }) => {
         react(),
         dts({
           insertTypesEntry: true,
-          rollupTypes: true,
-          exclude: ['src/test/**', 'test/**', 'vite.config.ts'],
+          exclude: ['src/test/**', 'test/**', 'e2e/**', 'vite.config.ts'],
         }),
-        {
-          name: 'copy-renderer-css',
-          closeBundle() {
-            const src = path.resolve(__dirname, 'src/styles/renderer.css');
-            const dest = path.resolve(__dirname, 'dist/renderer.css');
-            if (existsSync(src)) {
-              copyFileSync(src, dest);
-            }
-          },
-        },
       ],
       build: {
         lib: {
-          entry: path.resolve(__dirname, 'src/index.ts'),
-          name: 'Authorly',
+          entry: ENTRY_POINTS,
           formats: ['es', 'cjs'],
-          fileName: (format) => `index.${format === 'es' ? 'esm' : format}.js`,
+          fileName: (format, entryName) => `${entryName}.${format === 'es' ? 'js' : 'cjs'}`,
         },
         rollupOptions: {
           external: LIB_EXTERNALS,
-          output: {
-            inlineDynamicImports: true,
-            globals: {
-              react: 'React',
-              'react-dom': 'ReactDOM',
-            },
-            assetFileNames: (assetInfo) => {
-              if (assetInfo.name?.endsWith('.css')) return 'authorly.css';
-              return assetInfo.name || '';
-            },
-          },
         },
-        cssCodeSplit: false,
         sourcemap: false,
         minify: 'esbuild',
-        target: 'es2020',
-        cssMinify: true,
+        target: 'es2022',
       },
       resolve: {
         alias: {
@@ -75,47 +68,6 @@ export default defineConfig(({ mode }) => {
     };
   }
 
-  if (mode === 'cdn') {
-    return {
-      define: {
-        'process.env.NODE_ENV': JSON.stringify('production'),
-      },
-      plugins: [react()],
-      build: {
-        lib: {
-          entry: path.resolve(__dirname, 'src/index.ts'),
-          name: 'Authorly',
-          formats: ['umd'],
-          fileName: () => 'authorly.umd.js',
-        },
-        rollupOptions: {
-          external: ['react', 'react-dom', 'lucide-react', /^@excalidraw\/excalidraw(\/.*)?$/],
-          output: {
-            inlineDynamicImports: true,
-            globals: {
-              react: 'React',
-              'react-dom': 'ReactDOM',
-              'lucide-react': 'LucideReact',
-            } as Record<string, string>,
-            assetFileNames: 'authorly.[ext]',
-          },
-        },
-        cssCodeSplit: false,
-        sourcemap: false,
-        minify: 'esbuild',
-        target: 'es2020',
-        cssMinify: true,
-        outDir: 'dist/cdn',
-      },
-      resolve: {
-        alias: {
-          '@': path.resolve(__dirname, 'src'),
-        },
-      },
-    };
-  }
-
-  // Development & Vitest mode
   return {
     plugins: [react()],
     resolve: {
@@ -125,12 +77,14 @@ export default defineConfig(({ mode }) => {
     },
     server: {
       port: 3001,
-      open: true,
+      open: false,
     },
     test: {
       globals: true,
       environment: 'jsdom',
       setupFiles: ['./src/test/setup.ts'],
+      exclude: ['e2e/**', 'node_modules/**', 'dist/**'],
+      testTimeout: 15000,
     },
   };
 });

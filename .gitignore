@@ -35,3 +35,7 @@ coverage/
 
 # Package tarballs
 *.tgz
+
+# Playwright
+test-results/
+playwright-report/

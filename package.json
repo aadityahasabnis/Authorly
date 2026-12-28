@@ -1,67 +1,141 @@
 {
   "name": "authorly-editor",
-  "version": "0.1.19",
-  "description": "A rich text editor for authors, blogs, and documentation with clean, publish-ready output.",
+  "version": "2.0.0",
+  "description": "All-in-one React rich-text publishing suite with typed BlockNode tree, bidirectional HTML/JSON/Markdown codecs, Prism code blocks, renderer, TOC, PDF export, universal media uploads, and CRDT readiness.",
+  "type": "module",
   "packageManager": "pnpm@11.22.0",
   "publishConfig": {
     "access": "public",
     "registry": "https://registry.npmjs.org"
   },
-  "main": "dist/index.cjs.js",
-  "module": "dist/index.esm.js",
-  "types": "dist/index.d.ts",
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
   "sideEffects": [
     "*.css"
   ],
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
-      "import": "./dist/index.esm.js",
-      "require": "./dist/index.cjs.js"
+      "import": "./dist/index.js",
+      "require": "./dist/index.cjs"
     },
-    "./styles": "./dist/authorly.css",
-    "./styles.css": "./dist/authorly.css",
-    "./styles/renderer": "./dist/renderer.css",
-    "./styles/renderer.css": "./dist/renderer.css",
+    "./core": {
+      "types": "./dist/core.d.ts",
+      "import": "./dist/core.js",
+      "require": "./dist/core.cjs"
+    },
+    "./react": {
+      "types": "./dist/react.d.ts",
+      "import": "./dist/react.js",
+      "require": "./dist/react.cjs"
+    },
+    "./renderer": {
+      "types": "./dist/renderer.d.ts",
+      "import": "./dist/renderer.js",
+      "require": "./dist/renderer.cjs"
+    },
+    "./toc": {
+      "types": "./dist/toc.d.ts",
+      "import": "./dist/toc.js",
+      "require": "./dist/toc.cjs"
+    },
+    "./markdown": {
+      "types": "./dist/markdown.d.ts",
+      "import": "./dist/markdown.js",
+      "require": "./dist/markdown.cjs"
+    },
+    "./pdf": {
+      "types": "./dist/pdf.d.ts",
+      "import": "./dist/pdf.js",
+      "require": "./dist/pdf.cjs"
+    },
+    "./media": {
+      "types": "./dist/media.d.ts",
+      "import": "./dist/media.js",
+      "require": "./dist/media.cjs"
+    },
+    "./excalidraw": {
+      "types": "./dist/excalidraw.d.ts",
+      "import": "./dist/excalidraw.js",
+      "require": "./dist/excalidraw.cjs"
+    },
+    "./collab": {
+      "types": "./dist/collab.d.ts",
+      "import": "./dist/collab.js",
+      "require": "./dist/collab.cjs"
+    },
+    "./server": {
+      "types": "./dist/server.d.ts",
+      "import": "./dist/server.js",
+      "require": "./dist/server.cjs"
+    },
+    "./styles": "./dist/styles/authorly.css",
+    "./styles.css": "./dist/styles/authorly.css",
+    "./styles/tokens.css": "./dist/styles/tokens.css",
+    "./styles/prose.css": "./dist/styles/prose.css",
+    "./styles/editor.css": "./dist/styles/editor.css",
+    "./styles/renderer.css": "./dist/styles/renderer.css",
+    "./styles/toc.css": "./dist/styles/toc.css",
+    "./styles/print.css": "./dist/styles/print.css",
     "./package.json": "./package.json"
   },
   "files": [
-    "dist/index.cjs.js",
-    "dist/index.esm.js",
-    "dist/index.d.ts",
-    "dist/authorly.css",
-    "dist/renderer.css",
+    "dist",
     "README.md",
     "CHANGELOG.md",
     "LICENSE"
   ],
   "scripts": {
     "dev": "vite",
-    "build": "vite build --mode lib",
-    "build:cdn": "vite build --mode cdn",
+    "build": "vite build --mode lib && node scripts/build-styles.mjs",
+    "build:styles": "node scripts/build-styles.mjs",
     "preview": "vite preview",
-    "lint": "eslint src test",
-    "test": "vitest",
-    "test:run": "vitest run",
+    "lint": "eslint src test e2e",
+    "lint:css": "stylelint \"src/styles/**/*.css\"",
     "typecheck": "tsc --noEmit",
-    "prepublishOnly": "pnpm run typecheck && pnpm run lint && pnpm exec vitest run --no-file-parallelism && pnpm run build"
+    "test": "vitest",
+    "test:run": "vitest run --no-file-parallelism",
+    "test:e2e": "playwright test",
+    "prepublishOnly": "pnpm run typecheck && pnpm run lint && pnpm run lint:css && pnpm run test:run && pnpm run build"
   },
   "peerDependencies": {
     "@excalidraw/excalidraw": "^0.18.0",
-    "lucide-react": "^0.577.0",
+    "katex": "^0.16.0 || ^0.17.0 || ^0.18.0 || ^0.19.0",
+    "lucide-react": ">=0.400.0",
+    "mermaid": "^11.0.0 || ^12.0.0 || ^13.0.0",
     "react": "^18.0.0 || ^19.0.0",
-    "react-dom": "^18.0.0 || ^19.0.0"
+    "react-dom": "^18.0.0 || ^19.0.0",
+    "yjs": "^13.6.0"
   },
   "peerDependenciesMeta": {
     "@excalidraw/excalidraw": {
       "optional": true
+    },
+    "katex": {
+      "optional": true
+    },
+    "mermaid": {
+      "optional": true
+    },
+    "yjs": {
+      "optional": true
     }
   },
+  "dependencies": {
+    "@floating-ui/dom": "^1.8.1",
+    "dompurify": "^3.5.0",
+    "parse5": "^8.1.1",
+    "prism-react-renderer": "^2.4.1"
+  },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
     "@eslint/js": "^10.0.1",
     "@excalidraw/excalidraw": "^0.18.0",
+    "@playwright/test": "^1.66.1",
     "@testing-library/jest-dom": "^6.9.1",
     "@testing-library/react": "^16.3.2",
+    "@types/katex": "^0.16.8",
     "@types/node": "^25.2.3",
     "@types/react": "^19.2.14",
     "@types/react-dom": "^19.2.3",
@@ -70,35 +144,37 @@
     "eslint-plugin-react": "^7.37.5",
     "eslint-plugin-react-hooks": "^7.0.1",
     "jsdom": "^28.1.0",
+    "katex": "^0.19.4",
     "lucide-react": "^0.577.0",
+    "mermaid": "^13.0.0",
     "react": "^19.2.4",
     "react-dom": "^19.2.4",
+    "stylelint": "^18.3.0",
+    "stylelint-config-standard": "^41.1.0",
     "typescript": "^5.9.3",
     "typescript-eslint": "^8.55.0",
     "vite": "^7.3.1",
     "vite-plugin-dts": "^4.5.4",
-    "vitest": "^4.0.18"
+    "vitest": "^4.0.18",
+    "yjs": "^13.6.33"
   },
   "keywords": [
     "rich-text-editor",
     "react-editor",
     "wysiwyg",
-    "blog-editor",
-    "content-editor",
-    "react",
+    "markdown-editor",
+    "publishing-suite",
+    "block-editor",
     "html-editor",
-    "publishing",
     "documentation",
-    "markdown-alternative"
+    "yjs",
+    "katex",
+    "mermaid"
   ],
   "author": "Aaditya Hasabnis",
   "license": "MIT",
   "repository": {
     "type": "git",
     "url": "https://github.com/aadityahasabnis/Authorly.git"
-  },
-  "dependencies": {
-    "dompurify": "^3.5.0",
-    "prism-react-renderer": "^2.4.1"
   }
 }
