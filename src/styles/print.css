@@ -1,0 +1,42 @@
+@layer authorly.print {
+  @media print {
+    .authorly-root,
+    .authorly-renderer {
+      color-scheme: light !important;
+      background: #fff !important;
+      color: #0f172a !important;
+      border: none !important;
+      box-shadow: none !important;
+      overflow: visible !important;
+    }
+
+    .authorly-toolbar,
+    .authorly-status-bar,
+    .authorly-block-gutter-left,
+    .authorly-media-controls,
+    .authorly-table-toolbar,
+    .authorly-media-placeholder,
+    .authorly-code-copy,
+    .authorly-portal,
+    .authorly-popover,
+    .authorly-menu,
+    .authorly-selection-toolbar,
+    .authorly-modal-backdrop,
+    .authorly-toc {
+      display: none !important;
+    }
+
+    .authorly-canvas {
+      padding: 0 !important;
+      overflow: visible !important;
+    }
+
+    .authorly-prose :is(h1, h2, h3, h4, h5, h6) {
+      break-after: avoid;
+    }
+
+    .authorly-prose :is(pre, figure, blockquote, aside, table, .authorly-code-card, .authorly-callout, .authorly-accordion) {
+      break-inside: avoid;
+    }
+  }
+}
