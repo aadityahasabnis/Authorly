@@ -1,15 +1,11 @@
-import { createContext, useContext } from 'react';
-
+export type DemoTheme = 'light' | 'dark' | 'system' | 'high-contrast';
 export interface DemoThemeContextValue {
-  darkMode: boolean;
-  toggleDarkMode: () => void;
+  theme: DemoTheme;
+  setTheme: (theme: DemoTheme) => void;
 }
-
+import { createContext, useContext } from 'react';
 export const DemoThemeContext = createContext<DemoThemeContextValue>({
-  darkMode: false,
-  toggleDarkMode: () => {},
+  theme: 'light',
+  setTheme: () => {},
 });
-
-export function useDemoTheme(): DemoThemeContextValue {
-  return useContext(DemoThemeContext);
-}
+export const useDemoTheme = () => useContext(DemoThemeContext);

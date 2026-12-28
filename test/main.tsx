@@ -1,149 +1,72 @@
-import React, { Component, useEffect, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import ReactDOM from 'react-dom/client';
-import '../src/styles/editor.css';
-import '../src/styles/renderer.css';
+import '../src/styles/authorly.css';
 import './demo.css';
-import { DemoThemeContext, type DemoThemeContextValue } from './DemoThemeContext';
+import { DemoThemeContext, type DemoTheme } from './DemoThemeContext';
 import { Playground } from './Playground';
 import { Examples } from './Examples';
 import { TestSuitePage } from './TestSuitePage';
 
-export type DemoRoute = 'playground' | 'examples' | 'test';
+type Route = 'playground' | 'examples' | 'test';
 
-interface ErrorBoundaryState {
-  hasError: boolean;
-  message: string;
-}
-
-class DemoErrorBoundary extends Component<{ children: React.ReactNode }, ErrorBoundaryState> {
-  state: ErrorBoundaryState = { hasError: false, message: '' };
-
-  static getDerivedStateFromError(error: Error): ErrorBoundaryState {
-    return { hasError: true, message: error.message || 'Unexpected rendering error.' };
-  }
-
-  render() {
-    if (this.state.hasError) {
-      return (
-        <div className="demo-error-boundary" role="alert">
-          <h2>Something went wrong</h2>
-          <p className="demo-muted">{this.state.message}</p>
-          <button
-            type="button"
-            className="demo-btn demo-btn-active"
-            onClick={() => this.setState({ hasError: false, message: '' })}
-          >
-            Try Again
-          </button>
-        </div>
-      );
-    }
-    return this.props.children;
-  }
-}
-
-interface RouteState {
-  route: DemoRoute;
-  initialPreviewMode: 'renderer' | 'html';
-}
-
-function parseHash(hash: string): RouteState {
+function parseRoute(hash: string): Route {
   const clean = hash.replace(/^#/, '').toLowerCase();
-  if (clean === 'examples' || clean === 'developer' || clean === 'docs') {
-    return { route: 'examples', initialPreviewMode: 'renderer' };
-  }
-  if (clean === 'test') {
-    return { route: 'test', initialPreviewMode: 'renderer' };
-  }
-  if (clean === 'preview') {
-    return { route: 'playground', initialPreviewMode: 'html' };
-  }
-  return { route: 'playground', initialPreviewMode: 'renderer' };
+  if (clean === 'examples') return 'examples';
+  if (clean === 'test') return 'test';
+  return 'playground';
 }
-
-const ROUTE_TITLES: Record<DemoRoute, string> = {
-  playground: 'Authorly Editor — Playground',
-  examples: 'Authorly Editor — Examples',
-  test: 'Authorly Editor — Test Suite',
-};
 
 const App: React.FC = () => {
-  const [routeState, setRouteState] = useState<RouteState>(() => parseHash(window.location.hash));
-  const [darkMode, setDarkMode] = useState<boolean>(() =>
-    typeof window !== 'undefined' &&
-    typeof window.matchMedia === 'function' &&
-    window.matchMedia('(prefers-color-scheme: dark)').matches
+  const [route, setRoute] = useState<Route>(() => parseRoute(window.location.hash));
+  const [theme, setTheme] = useState<DemoTheme>(() =>
+    typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
   );
 
   useEffect(() => {
-    const handleHashChange = () => {
-      setRouteState(parseHash(window.location.hash));
-    };
-    window.addEventListener('hashchange', handleHashChange);
-    return () => window.removeEventListener('hashchange', handleHashChange);
+    const onHash = () => setRoute(parseRoute(window.location.hash));
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
   }, []);
 
-  useEffect(() => {
-    document.title = ROUTE_TITLES[routeState.route];
-  }, [routeState.route]);
-
-  const themeValue: DemoThemeContextValue = {
-    darkMode,
-    toggleDarkMode: () => setDarkMode((prev) => !prev),
-  };
-
   return (
-    <DemoThemeContext.Provider value={themeValue}>
-      <div className="demo-root" data-theme={darkMode ? 'dark' : 'light'}>
+    <DemoThemeContext.Provider value={{ theme, setTheme }}>
+      <div className="demo-root" data-theme={theme === 'system' ? (window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : theme}>
         <header className="demo-nav">
           <div className="demo-nav-inner">
             <a href="#playground" className="demo-brand">
               <span>Authorly</span>
-              <span className="demo-muted">Demo</span>
+              <span className="demo-version">v2.0</span>
             </a>
 
             <nav className="demo-nav-links" aria-label="Demo navigation">
-              <a
-                href="#playground"
-                className="demo-nav-link"
-                aria-current={routeState.route === 'playground' ? 'page' : undefined}
-              >
+              <a href="#playground" className="demo-nav-link" aria-current={route === 'playground' ? 'page' : undefined}>
                 Playground
               </a>
-              <a
-                href="#examples"
-                className="demo-nav-link"
-                aria-current={routeState.route === 'examples' ? 'page' : undefined}
-              >
+              <a href="#examples" className="demo-nav-link" aria-current={route === 'examples' ? 'page' : undefined}>
                 Examples
               </a>
-              <a
-                href="#test"
-                className="demo-nav-link"
-                aria-current={routeState.route === 'test' ? 'page' : undefined}
-              >
+              <a href="#test" className="demo-nav-link" aria-current={route === 'test' ? 'page' : undefined}>
                 Test Suite
               </a>
             </nav>
 
-            <button
-              type="button"
+            <select
+              aria-label="Color theme"
               className="demo-btn"
-              onClick={themeValue.toggleDarkMode}
-              aria-label={darkMode ? 'Switch to light mode' : 'Switch to dark mode'}
+              value={theme}
+              onChange={(e) => setTheme(e.target.value as DemoTheme)}
             >
-              {darkMode ? 'Light' : 'Dark'}
-            </button>
+              <option value="light">Light</option>
+              <option value="dark">Dark</option>
+              <option value="system">System</option>
+              <option value="high-contrast">High Contrast</option>
+            </select>
           </div>
         </header>
 
-        <DemoErrorBoundary>
-          {routeState.route === 'playground' && (
-            <Playground initialPreviewMode={routeState.initialPreviewMode} />
-          )}
-          {routeState.route === 'examples' && <Examples />}
-          {routeState.route === 'test' && <TestSuitePage />}
-        </DemoErrorBoundary>
+        {route === 'playground' && <Playground />}
+        {route === 'examples' && <Examples />}
+        {route === 'test' && <TestSuitePage />}
       </div>
     </DemoThemeContext.Provider>
   );
