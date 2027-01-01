@@ -242,6 +242,7 @@ function parseListElement(el: Element): BlockNode {
 
   const startAttr = el.getAttribute('start');
   const start = startAttr && /^\d+$/.test(startAttr) ? Number(startAttr) : undefined;
+  const listAlign = parseAlign(el);
 
   const items: BlockNode[] = [];
   for (const child of Array.from(el.children)) {
@@ -299,10 +300,14 @@ function parseListElement(el: Element): BlockNode {
       flushBuf();
     }
 
+    const itemAlign = parseAlign(child);
     items.push({
       id: getAttr(child, 'data-authorly-id', 'data-item-id') ?? createNodeId('li'),
       type: 'listItem',
-      attrs: listType === 'check' ? { checked } : {},
+      attrs: {
+        ...(listType === 'check' ? { checked } : {}),
+        ...(itemAlign ? { align: itemAlign } : {}),
+      },
       children:
         itemChildren.length > 0
           ? itemChildren
@@ -316,6 +321,7 @@ function parseListElement(el: Element): BlockNode {
     attrs: {
       listType,
       ...(listType === 'ordered' && start !== undefined && start !== 1 ? { start } : {}),
+      ...(listAlign ? { align: listAlign } : {}),
     },
     children: items,
   };
@@ -424,6 +430,8 @@ function parseElementToBlock(el: Element): BlockNode | null {
     const img = el.querySelector('img');
     const src = img ? sanitizeUrl(img.getAttribute('src') ?? '', 'image') : '';
     const caption = el.querySelector(':scope > figcaption')?.textContent?.trim();
+    const rawAlign = (getAttr(el, 'data-authorly-align', 'data-align') ?? '').toLowerCase();
+    const align = rawAlign === 'left' || rawAlign === 'center' || rawAlign === 'right' || rawAlign === 'full' ? rawAlign : undefined;
     return {
       id: id ?? createNodeId('exc'),
       type: 'excalidraw',
@@ -433,6 +441,7 @@ function parseElementToBlock(el: Element): BlockNode | null {
         ...(sceneUrl ? { sceneUrl } : {}),
         ...(src.startsWith('data:') ? { imageDataUrl: src } : src ? { imageUrl: src } : {}),
         ...(caption ? { caption } : {}),
+        ...(align ? { align } : {}),
       },
     };
   }
@@ -544,6 +553,7 @@ function parseElementToBlock(el: Element): BlockNode | null {
     const bodyEl = el.querySelector('.authorly-callout-body, .cb-callout-body, [data-callout-body]');
     const title = getAttr(el, 'data-authorly-title') ?? titleEl?.textContent?.trim();
     const icon = getAttr(el, 'data-authorly-icon');
+    const align = parseAlign(el);
     const children = bodyEl ? parseContainerChildren(bodyEl) : parseContainerChildren(el);
     return {
       id: id ?? createNodeId('clt'),
@@ -552,6 +562,7 @@ function parseElementToBlock(el: Element): BlockNode | null {
         calloutType,
         ...(title ? { title } : {}),
         ...(icon ? { icon } : {}),
+        ...(align ? { align } : {}),
       },
       children,
     };
@@ -567,12 +578,13 @@ function parseElementToBlock(el: Element): BlockNode | null {
       (isToggleHeading ? 'Heading' : 'Accordion');
     const bodyEl = el.querySelector(':scope > .authorly-toggle-heading-body, :scope > .authorly-accordion-body, :scope > .cb-accordion-content, :scope > div');
     const open = el.hasAttribute('open');
+    const align = parseAlign(el);
     if (isToggleHeading) {
       const level = clampHeadingLevel(getAttr(el, 'data-authorly-level'), 2);
       return {
         id: id ?? createNodeId('tgh'),
         type: 'toggleHeading',
-        attrs: { level, title, open },
+        attrs: { level, title, open, ...(align ? { align } : {}) },
         children: bodyEl ? parseContainerChildren(bodyEl) : [{ id: createNodeId('p'), type: 'paragraph', attrs: {}, content: [] }],
       };
     }
@@ -580,7 +592,7 @@ function parseElementToBlock(el: Element): BlockNode | null {
     return {
       id: id ?? createNodeId('acc'),
       type: 'accordion',
-      attrs: { title, open, ...(group ? { group } : {}) },
+      attrs: { title, open, ...(group ? { group } : {}), ...(align ? { align } : {}) },
       children: bodyEl ? parseContainerChildren(bodyEl) : [{ id: createNodeId('p'), type: 'paragraph', attrs: {}, content: [] }],
     };
   }
@@ -606,6 +618,8 @@ function parseElementToBlock(el: Element): BlockNode | null {
     const aspectRatio: VideoAspectRatio = VALID_RATIOS.has(ratioRaw) ? (ratioRaw as VideoAspectRatio) : '16:9';
     const caption = el.querySelector(':scope > figcaption')?.textContent?.trim();
     const poster = videoEl?.getAttribute('poster') ? sanitizeUrl(videoEl.getAttribute('poster') ?? '', 'image') : undefined;
+    const rawAlign = (getAttr(el, 'data-authorly-align', 'data-align') ?? '').toLowerCase();
+    const align = rawAlign === 'left' || rawAlign === 'center' || rawAlign === 'right' || rawAlign === 'full' ? rawAlign : undefined;
     return {
       id: id ?? createNodeId('vid'),
       type: 'video',
@@ -617,6 +631,7 @@ function parseElementToBlock(el: Element): BlockNode | null {
         ...(videoEl?.hasAttribute('muted') ? { muted: true } : {}),
         ...(poster ? { poster } : {}),
         ...(caption ? { caption } : {}),
+        ...(align ? { align } : {}),
       },
     };
   }

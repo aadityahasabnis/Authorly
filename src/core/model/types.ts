@@ -209,9 +209,11 @@ export interface BlockAttrsMap {
     listType: ListType;
     start?: number;
     orderedStyle?: OrderedListStyle;
+    align?: TextAlign;
   };
   listItem: {
     checked?: boolean;
+    align?: TextAlign;
   };
   code: {
     language: string;
@@ -229,12 +231,14 @@ export interface BlockAttrsMap {
     accentColor?: string;
     collapsible?: boolean;
     open?: boolean;
+    align?: TextAlign;
   };
   accordion: {
     title: string;
     open?: boolean;
     group?: string;
     variant?: 'default' | 'bordered' | 'minimal';
+    align?: TextAlign;
   };
   table: {
     caption?: string;

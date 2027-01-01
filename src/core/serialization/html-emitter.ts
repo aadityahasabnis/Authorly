@@ -284,6 +284,7 @@ function serializeBlock(
         : '';
       return (
         `<blockquote${idAttr}${rtType('quote')} class="${classes.join(' ')}"` +
+        (align ? ` data-authorly-align="${escapeAttr(align)}"` : '') +
         (variant ? ` data-authorly-variant="${escapeAttr(variant)}"` : '') +
         (citation ? ` data-authorly-citation="${escapeAttr(citation)}"` : '') +
         (citationUrl ? ` data-authorly-citation-url="${escapeAttr(citationUrl)}"` : '') +
@@ -301,13 +302,17 @@ function serializeBlock(
         .map((item) => {
           const checked = Boolean(item.attrs.checked);
           const itemId = blockIdAttr(item.id, mode);
+          const itemAlign = typeof item.attrs.align === 'string' ? item.attrs.align : undefined;
+          const itemAlignAttrs =
+            (itemAlign ? ` data-authorly-align="${escapeAttr(itemAlign)}"` : '') +
+            styleAttr([['text-align', itemAlign]]);
           const inner = (item.children ?? []).map((child) => serializeBlock(child, opts, headingIds)).join('');
           if (listType === 'check') {
             const disabled = mode === 'publish' ? ' disabled' : '';
             const checkedAttr = checked ? ' checked' : '';
-            return `<li${itemId} class="authorly-checklist-item${checked ? ' authorly-checked' : ''}" data-authorly-checked="${checked ? 'true' : 'false'}"><input type="checkbox"${checkedAttr}${disabled} aria-label="Task item"><div class="authorly-checklist-body">${inner}</div></li>`;
+            return `<li${itemId} class="authorly-checklist-item${checked ? ' authorly-checked' : ''}" data-authorly-checked="${checked ? 'true' : 'false'}"${itemAlignAttrs}><input type="checkbox"${checkedAttr}${disabled} aria-label="Task item"><div class="authorly-checklist-body">${inner}</div></li>`;
           }
-          return `<li${itemId} class="authorly-list-item">${inner}</li>`;
+          return `<li${itemId} class="authorly-list-item"${itemAlignAttrs}>${inner}</li>`;
         })
         .join('\n');
       return `<${tag}${idAttr} data-authorly-block="list" data-authorly-list-type="${listType}"${align ? ` data-authorly-align="${escapeAttr(align)}"` : ''} class="authorly-list authorly-list-${listType}"${styleAttr([['text-align', align]])}${start}>\n${itemsHtml}\n</${tag}>`;
@@ -535,7 +540,8 @@ function serializeBlock(
       const elsAttr = mode === 'roundtrip' && typeof block.attrs.elements === 'string' ? ` data-excalidraw-elements="${escapeAttr(block.attrs.elements)}"` : '';
       const appAttr = mode === 'roundtrip' && typeof block.attrs.appState === 'string' ? ` data-excalidraw-appstate="${escapeAttr(block.attrs.appState)}"` : '';
       const sceneAttr = typeof block.attrs.sceneUrl === 'string' && block.attrs.sceneUrl ? ` data-authorly-excalidraw-scene-url="${escapeAttr(sanitizeUrl(block.attrs.sceneUrl, 'link'))}"` : '';
-      return `<figure${idAttr} data-authorly-block="excalidraw"${elsAttr}${appAttr}${sceneAttr} class="authorly-figure authorly-excalidraw-figure">${imgUrl ? `<img src="${escapeAttr(imgUrl)}" alt="Excalidraw diagram" loading="lazy" decoding="async">` : ''}${caption}</figure>`;
+      const align = typeof block.attrs.align === 'string' ? block.attrs.align : 'center';
+      return `<figure${idAttr} data-authorly-block="excalidraw" data-authorly-align="${escapeAttr(align)}"${elsAttr}${appAttr}${sceneAttr} class="authorly-figure authorly-excalidraw-figure authorly-align-${escapeAttr(align)}">${imgUrl ? `<img src="${escapeAttr(imgUrl)}" alt="Excalidraw diagram" loading="lazy" decoding="async">` : ''}${caption}</figure>`;
     }
 
     case 'math': {

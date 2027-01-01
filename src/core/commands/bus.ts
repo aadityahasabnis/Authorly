@@ -6,6 +6,7 @@ import type {
   CalloutType,
   DividerStyle,
   HeadingLevel,
+  ImageAlign,
   InlineNode,
   ListType,
   Mark,
@@ -57,6 +58,50 @@ export type AuthorlyCommandName =
 
 export interface CommandContext {
   store: AuthorlyStore;
+}
+
+/**
+ * Resolves the canonical block node that should own horizontal alignment when the user
+ * triggers an alignment action from inside `blockId`:
+ * - Inside a `listItem`, the `listItem` owns alignment so the bullet/number/checkbox moves WITH text.
+ * - Inside a `tableCell`, the `tableCell` owns alignment so Editor, Renderer, HTML & Markdown match.
+ * - Inside a single-paragraph `quote`, the `quote` owns alignment so body & citation move together.
+ */
+export function resolveAlignmentTargetId(blocks: BlockNode[], blockId: NodeId): NodeId {
+  const loc = findBlockLocation(blocks, blockId);
+  if (!loc) return blockId;
+  if (loc.node.type === 'paragraph' && loc.parentId) {
+    const parentLoc = findBlockLocation(blocks, loc.parentId);
+    if (parentLoc?.node.type === 'listItem') return parentLoc.node.id;
+    if (parentLoc?.node.type === 'tableCell') return parentLoc.node.id;
+    if (parentLoc?.node.type === 'quote' && (parentLoc.node.children?.length ?? 0) === 1) {
+      return parentLoc.node.id;
+    }
+  }
+  return blockId;
+}
+
+/**
+ * Returns the effective horizontal alignment for `blockId`, walking up container ancestors
+ * (`listItem` -> `list`, `tableCell`, `quote`, `callout`, `accordion`, `toggleHeading`).
+ */
+export function getEffectiveBlockAlign(blocks: BlockNode[], blockId: NodeId): TextAlign {
+  const valid = new Set<string>(['left', 'center', 'right', 'justify']);
+  const targetId = resolveAlignmentTargetId(blocks, blockId);
+  const loc = findBlockLocation(blocks, targetId);
+  if (!loc) return 'left';
+  const direct = loc.node.attrs.align;
+  if (typeof direct === 'string' && valid.has(direct)) return direct as TextAlign;
+  for (let i = loc.ancestors.length - 1; i >= 0; i -= 1) {
+    const anc = findBlockLocation(blocks, loc.ancestors[i]);
+    if (!anc) continue;
+    if (!['listItem', 'list', 'tableCell', 'quote', 'callout', 'accordion', 'toggleHeading'].includes(anc.node.type)) {
+      continue;
+    }
+    const val = anc.node.attrs.align;
+    if (typeof val === 'string' && valid.has(val)) return val as TextAlign;
+  }
+  return 'left';
 }
 
 export function createColumnsBlock(count: 2 | 3 | 4 = 2): BlockNode {
@@ -314,10 +359,32 @@ export function executeAuthorlyCommand(
     }
 
     case 'setAlignment': {
-      const blockId = String(payload.blockId ?? '');
-      const align = payload.align as TextAlign;
-      if (!blockId || !align) return false;
-      return store.dispatch({ ops: [{ type: 'updateBlockAttrs', blockId, attrs: { align } }] });
+      const rawId = String(payload.blockId ?? '');
+      const align = payload.align as TextAlign | ImageAlign;
+      if (!rawId || !align) return false;
+      const targetId = resolveAlignmentTargetId(doc.blocks, rawId);
+      const loc = findBlockLocation(doc.blocks, targetId);
+      if (!loc) return false;
+      if (['code', 'divider', 'math', 'mermaid', 'columns', 'column', 'table', 'tableRow', 'linkPreview'].includes(loc.node.type)) {
+        return false;
+      }
+      if (['image', 'video', 'excalidraw'].includes(loc.node.type) && align === 'justify') {
+        return false;
+      }
+      const ops: Operation[] = [{ type: 'updateBlockAttrs', blockId: targetId, attrs: { align } }];
+      // Clear conflicting child paragraph alignment when promoted to listItem, tableCell, or single-paragraph quote
+      if (
+        loc.node.type === 'listItem' ||
+        loc.node.type === 'tableCell' ||
+        (loc.node.type === 'quote' && (loc.node.children?.length ?? 0) === 1)
+      ) {
+        for (const child of loc.node.children ?? []) {
+          if (child.type === 'paragraph' && child.attrs.align !== undefined) {
+            ops.push({ type: 'updateBlockAttrs', blockId: child.id, attrs: { align: undefined } });
+          }
+        }
+      }
+      return store.dispatch({ ops });
     }
 
     case 'setMark': {
