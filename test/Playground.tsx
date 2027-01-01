@@ -112,7 +112,7 @@ export const Playground: React.FC = () => {
         <div>
           <h1 className="demo-title">Authorly v2 Playground</h1>
           <p className="demo-subtitle">
-            Edit on the left, navigate with sticky TOC, and inspect live Renderer, Processed HTML (working Copy!), HTML Source, Markdown, or JSON.
+            Model-first editor with live Renderer parity, sticky TOC, and lossless HTML, Markdown, and JSON codecs.
           </p>
         </div>
 
@@ -133,24 +133,6 @@ export const Playground: React.FC = () => {
           <button type="button" className="demo-btn" aria-pressed={showToc} onClick={() => setShowToc((v) => !v)}>
             TOC
           </button>
-
-          {([
-            ['renderer', 'Renderer'],
-            ['processed', 'Processed HTML'],
-            ['html-source', 'HTML Source'],
-            ['markdown', 'Markdown'],
-            ['json', 'JSON'],
-          ] as Array<[PreviewTab, string]>).map(([id, label]) => (
-            <button
-              key={id}
-              type="button"
-              className="demo-btn"
-              aria-pressed={previewTab === id}
-              onClick={() => setPreviewTab(id)}
-            >
-              {label}
-            </button>
-          ))}
         </div>
       </div>
 
@@ -178,13 +160,25 @@ export const Playground: React.FC = () => {
 
         <section className="demo-panel" aria-label="Live preview panel">
           <div className="demo-panel-header">
-            <span>
-              {previewTab === 'renderer' && 'Live AuthorlyRenderer (1:1 parity)'}
-              {previewTab === 'processed' && 'Processed HTML (copy buttons wired!)'}
-              {previewTab === 'html-source' && 'Escaped HTML Source'}
-              {previewTab === 'markdown' && 'Markdown Output'}
-              {previewTab === 'json' && 'Canonical AuthorlyDocument JSON'}
-            </span>
+            <div className="demo-segmented" role="group" aria-label="Preview format">
+              {([
+                ['renderer', 'Renderer'],
+                ['processed', 'Processed HTML'],
+                ['html-source', 'HTML Source'],
+                ['markdown', 'Markdown'],
+                ['json', 'JSON'],
+              ] as Array<[PreviewTab, string]>).map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  className="demo-seg-btn"
+                  aria-pressed={previewTab === id}
+                  onClick={() => setPreviewTab(id)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
           </div>
           <div className="demo-panel-body">
             {previewTab === 'renderer' && (
