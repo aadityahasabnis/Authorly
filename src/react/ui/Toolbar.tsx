@@ -174,7 +174,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
                 setOpenPopover(null);
               }}
             >
-              <span style={{ fontWeight: 700, width: '1.6rem', flex: '0 0 1.6rem', color: 'var(--authorly-primary-text)' }}>H{lvl}</span>
+              <span style={{ fontWeight: 700, width: '1.6rem', flex: '0 0 1.6rem', color: 'var(--authorly-text-muted)' }}>H{lvl}</span>
               <span style={{ fontSize: `${Math.max(0.78, 1.08 - lvl * 0.05)}rem`, fontWeight: 600 }}>Heading {lvl}</span>
               <span className="authorly-shortcut-badge" style={{ marginLeft: 'auto' }}>Ctrl+{lvl}</span>
             </button>

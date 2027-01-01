@@ -103,7 +103,7 @@ export const MetadataPanel: React.FC<MetadataPanelProps> = ({ value, onChange, c
               <button
                 type="button"
                 aria-label={`Remove tag ${tag}`}
-                style={{ background: 'transparent', border: 'none', padding: 0, cursor: 'pointer', color: 'inherit', display: 'grid' }}
+                className="authorly-tag-remove"
                 onClick={() => patch({ tags: (value.tags ?? []).filter((t) => t !== tag) })}
               >
                 <X size={12} aria-hidden="true" />
@@ -128,7 +128,7 @@ export const MetadataPanel: React.FC<MetadataPanelProps> = ({ value, onChange, c
         />
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
+      <div className="authorly-meta-grid-2">
         <div className="authorly-meta-field">
           <label className="authorly-meta-label" htmlFor={`${uid}-author`}>Author</label>
           <input id={`${uid}-author`} type="text" className="authorly-input" value={value.author ?? ''} onChange={(e) => patch({ author: e.target.value })} />
@@ -166,7 +166,7 @@ export const MetadataPanel: React.FC<MetadataPanelProps> = ({ value, onChange, c
           <img
             src={safeCover}
             alt="Cover preview"
-            style={{ width: '100%', maxHeight: '140px', objectFit: 'cover', borderRadius: 'var(--authorly-radius-sm)', marginTop: '0.25rem' }}
+            className="authorly-cover-preview"
           />
         )}
       </div>

@@ -144,12 +144,6 @@ export const CodeBlockView: React.FC<{
   return (
     <figure className={`authorly-code-card${wrapLines ? ' authorly-code-wrap' : ''}`} data-authorly-language={language}>
       <div className="authorly-code-header">
-        <span className="authorly-code-dots" aria-hidden="true">
-          <span />
-          <span />
-          <span />
-        </span>
-
         <select
           id={`code-lang-${block.id}`}
           name={`code-lang-${block.id}`}

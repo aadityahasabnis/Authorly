@@ -4,23 +4,23 @@
     top: var(--authorly-scroll-offset);
     max-height: calc(100vh - var(--authorly-scroll-offset) - 1.5rem);
     overflow-y: auto;
-    padding: 0.75rem;
+    padding: 0.7rem 0.6rem;
     background-color: var(--authorly-bg);
     border: 1px solid var(--authorly-border);
     border-radius: var(--authorly-radius-lg);
     font-size: var(--authorly-text-sm);
   }
 
+  /* Calm sentence-case header — matches menu categories */
   .authorly-toc-header {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 0.5rem;
-    margin-bottom: 0.5rem;
+    padding: 0 0.35rem;
+    margin-bottom: 0.4rem;
     font-size: var(--authorly-text-xs);
-    font-weight: var(--authorly-weight-bold);
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
+    font-weight: var(--authorly-weight-semibold);
     color: var(--authorly-text-muted);
   }
 
@@ -30,23 +30,24 @@
     padding: 0;
     display: flex;
     flex-direction: column;
-    gap: 0.15rem;
+    gap: 0.1rem;
   }
 
   .authorly-toc-sublist {
     list-style: none;
-    margin: 0.15rem 0 0 0.75rem;
-    padding: 0 0 0 0.65rem;
+    margin: 0.1rem 0 0 0.55rem;
+    padding: 0 0 0 0.55rem;
     border-left: 1px solid var(--authorly-border);
     display: flex;
     flex-direction: column;
-    gap: 0.1rem;
+    gap: 0.08rem;
   }
 
   .authorly-toc-link {
     display: block;
-    padding: 0.3rem 0.45rem;
+    padding: 0.28rem 0.45rem;
     border-radius: var(--authorly-radius-sm);
+    font-size: 0.8rem;
     color: var(--authorly-text-secondary);
     text-decoration: none;
     line-height: 1.35;
@@ -54,20 +55,25 @@
     transition-duration: var(--authorly-duration-fast);
   }
 
-  .authorly-toc-link:hover {
-    background-color: var(--authorly-bg-muted);
-    color: var(--authorly-text);
+  @media (hover: hover) and (pointer: fine) {
+    .authorly-toc-link:hover {
+      background-color: var(--authorly-bg-muted);
+      color: var(--authorly-text);
+    }
   }
 
+  /* Quiet hairline accent instead of loud blue box */
   .authorly-toc-link[aria-current='location'] {
-    background-color: var(--authorly-primary-soft);
-    color: var(--authorly-primary-text);
+    background-color: var(--authorly-bg-muted);
+    color: var(--authorly-text);
     font-weight: var(--authorly-weight-semibold);
+    box-shadow: inset 2px 0 0 var(--authorly-primary);
   }
 
   .authorly-toc-empty {
     font-size: var(--authorly-text-xs);
     color: var(--authorly-text-muted);
     margin: 0;
+    padding: 0 0.35rem;
   }
 }

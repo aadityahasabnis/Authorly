@@ -353,7 +353,6 @@ function serializeBlock(
         (diff ? ' data-authorly-diff="true"' : '') +
         ` class="authorly-code-card${wrapClass}">` +
         `<div class="authorly-code-header">` +
-        `<span class="authorly-code-dots" aria-hidden="true"><span></span><span></span><span></span></span>` +
         `<span class="authorly-code-label">${escapeHtml(headerLabel)}</span>` +
         (filename ? `<span class="authorly-code-lang-pill">${escapeHtml(getCodeLanguageLabel(spec.id))}</span>` : '') +
         copyBtn +

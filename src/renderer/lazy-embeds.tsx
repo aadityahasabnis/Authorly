@@ -104,7 +104,30 @@ export const MermaidRender: React.FC<{
       try {
         mermaid.initialize({
           startOnLoad: false,
-          theme: darkMode ? 'dark' : 'default',
+          theme: 'base',
+          themeVariables: darkMode
+            ? {
+                background: '#141414',
+                primaryColor: '#1f1f22',
+                primaryTextColor: '#f3f3f0',
+                primaryBorderColor: '#3f3f46',
+                lineColor: '#989890',
+                secondaryColor: '#1a1a1c',
+                tertiaryColor: '#1a1a1c',
+                fontFamily: 'Inter, system-ui, sans-serif',
+                fontSize: '13px',
+              }
+            : {
+                background: '#f7f7f4',
+                primaryColor: '#ffffff',
+                primaryTextColor: '#18181b',
+                primaryBorderColor: '#c4c4bb',
+                lineColor: '#5c5c56',
+                secondaryColor: '#f2f2ed',
+                tertiaryColor: '#efefea',
+                fontFamily: 'Inter, system-ui, sans-serif',
+                fontSize: '13px',
+              },
           securityLevel: 'strict',
         });
         mermaidCounter += 1;

@@ -119,18 +119,7 @@ export const ImageCropModal: React.FC<ImageCropModalProps> = ({
             <p className="authorly-field-error">{loadError}</p>
           ) : (
             <>
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  background: 'var(--authorly-bg-muted)',
-                  borderRadius: 'var(--authorly-radius-md)',
-                  overflow: 'hidden',
-                  maxHeight: '50vh',
-                  padding: '0.5rem',
-                }}
-              >
+              <div className="authorly-crop-stage">
                 <img
                   ref={imgRef}
                   src={src}
@@ -174,7 +163,7 @@ export const ImageCropModal: React.FC<ImageCropModalProps> = ({
                 />
               </label>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
+              <div className="authorly-meta-grid-2">
                 <label className="authorly-meta-field">
                   <span className="authorly-meta-label">Horizontal</span>
                   <input type="range" min={-100} max={100} value={offsetX} onChange={(e) => setOffsetX(Number(e.target.value))} />

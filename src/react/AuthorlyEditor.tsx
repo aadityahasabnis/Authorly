@@ -1882,15 +1882,15 @@ export const AuthorlyEditor = forwardRef<AuthorlyEditorRef, AuthorlyEditorProps>
             >
               {renderChildren()}
               {!readOnly ? (
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', marginTop: '0.5rem', fontSize: 'var(--authorly-text-sm)', color: 'var(--authorly-text-muted)' }}>
+                <div className="authorly-quote-cite-row">
                   <span aria-hidden="true">—</span>
                   <input
                     type="text"
                     name={`quote-cite-${block.id}`}
+                    className="authorly-quote-cite-input"
                     placeholder="Add citation (optional)…"
                     value={String(block.attrs.citation ?? '')}
                     aria-label="Quote citation"
-                    style={{ width: '100%', background: 'transparent', border: 'none', outline: 'none', font: 'inherit', color: 'inherit' }}
                     onChange={(e) => updateAttrs(block.id, { citation: e.target.value })}
                   />
                 </div>
@@ -1911,7 +1911,7 @@ export const AuthorlyEditor = forwardRef<AuthorlyEditorRef, AuthorlyEditorProps>
           inner = (
             <div style={alignStyle}>
               {progress && progress.total > 0 && (
-                <div style={{ fontSize: 'var(--authorly-text-xs)', color: 'var(--authorly-text-muted)', marginBottom: '0.25rem' }}>
+                <div className="authorly-checklist-progress">
                   {progress.completed}/{progress.total} completed
                 </div>
               )}
