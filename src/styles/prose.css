@@ -240,11 +240,24 @@
     padding-left: 0;
   }
 
+  /* Nested checklists indent cleanly beneath the parent item's text (1rem box + 0.55rem gap) */
+  .authorly-prose :is(ul, ol) .authorly-list-check {
+    padding-left: 1.55rem;
+  }
+
   .authorly-prose .authorly-checklist-progress {
     font-size: var(--authorly-text-xs);
     font-variant-numeric: tabular-nums;
     color: var(--authorly-text-muted);
     margin-bottom: 0.35rem;
+  }
+
+  .authorly-prose .authorly-checklist-progress[data-authorly-align='center'] {
+    text-align: center;
+  }
+
+  .authorly-prose .authorly-checklist-progress[data-authorly-align='right'] {
+    text-align: right;
   }
 
   .authorly-prose .authorly-checklist-item {
@@ -258,7 +271,9 @@
     appearance: none;
     width: 1rem;
     height: 1rem;
-    margin-top: 0.32rem;
+
+    /* Exact optical vertical center with line 1 (0.15rem p top margin + half remaining leading) */
+    margin-top: calc(0.15rem + (var(--authorly-text-base) * var(--authorly-leading-relaxed) - 1rem) / 2);
     flex-shrink: 0;
     border: 1.5px solid var(--authorly-border-strong);
     border-radius: var(--authorly-radius-xs);
@@ -304,12 +319,83 @@
     min-width: 0;
   }
 
+  /* Match both Renderer (`> p`) and Editor (`> .authorly-nested-row > p`) for 1:1 vertical rhythm */
   .authorly-prose .authorly-checklist-body > p,
-  .authorly-prose .authorly-list-item > p {
+  .authorly-prose .authorly-checklist-body > .authorly-nested-row > p,
+  .authorly-prose .authorly-list-item > p,
+  .authorly-prose .authorly-list-item > .authorly-nested-row > p {
     margin: 0.15rem 0;
   }
 
-  /* Blockquote — crisp ink rail, whisper paper tint */
+  /* Block & item-level list alignment — markers and checkboxes ALWAYS travel WITH the text! */
+  .authorly-prose :is(ul, ol):is([data-authorly-align='center'], [data-authorly-align='right']) {
+    list-style-position: inside;
+    padding-left: 0;
+  }
+
+  .authorly-prose :is(ul, ol):is([data-authorly-align='center'], [data-authorly-align='right']) :is(ul, ol) {
+    padding-left: 0;
+  }
+
+  .authorly-prose .authorly-list-item:is([data-authorly-align='center'], [data-authorly-align='right']) {
+    list-style-position: inside;
+  }
+
+  .authorly-prose :is(ul, ol):not([data-authorly-align='center'], [data-authorly-align='right']) > .authorly-list-item:is([data-authorly-align='center'], [data-authorly-align='right']) {
+    margin-left: -1.5rem;
+  }
+
+  .authorly-prose :is(ul, ol):is([data-authorly-align='center'], [data-authorly-align='right']) > .authorly-list-item:is([data-authorly-align='left'], [data-authorly-align='justify']) {
+    list-style-position: outside;
+    margin-left: 1.5rem;
+  }
+
+  /* Keep bullet/number inline with text when list-style-position is inside (prevents orphaned marker line!) */
+  .authorly-prose :is(ul, ol):is([data-authorly-align='center'], [data-authorly-align='right']) > .authorly-list-item:not([data-authorly-align='left'], [data-authorly-align='justify']) > :is(p, .authorly-nested-row):first-child,
+  .authorly-prose :is(ul, ol):is([data-authorly-align='center'], [data-authorly-align='right']) > .authorly-list-item:not([data-authorly-align='left'], [data-authorly-align='justify']) > .authorly-nested-row:first-child > p,
+  .authorly-prose .authorly-list-item:is([data-authorly-align='center'], [data-authorly-align='right']) > :is(p, .authorly-nested-row):first-child,
+  .authorly-prose .authorly-list-item:is([data-authorly-align='center'], [data-authorly-align='right']) > .authorly-nested-row:first-child > p {
+    display: inline;
+  }
+
+  /* Checklist alignment — checkbox moves snugly with text as one aligned unit */
+  .authorly-prose .authorly-list-check[data-authorly-align='center'] > .authorly-checklist-item:not([data-authorly-align='left'], [data-authorly-align='right'], [data-authorly-align='justify']),
+  .authorly-prose .authorly-checklist-item[data-authorly-align='center'] {
+    justify-content: center;
+  }
+
+  .authorly-prose .authorly-list-check[data-authorly-align='center'] > .authorly-checklist-item:not([data-authorly-align='left'], [data-authorly-align='right'], [data-authorly-align='justify']) > .authorly-checklist-body,
+  .authorly-prose .authorly-checklist-item[data-authorly-align='center'] > .authorly-checklist-body {
+    flex: 0 1 auto;
+    text-align: center;
+  }
+
+  .authorly-prose .authorly-list-check[data-authorly-align='right'] > .authorly-checklist-item:not([data-authorly-align='left'], [data-authorly-align='center'], [data-authorly-align='justify']),
+  .authorly-prose .authorly-checklist-item[data-authorly-align='right'] {
+    justify-content: flex-end;
+  }
+
+  .authorly-prose .authorly-list-check[data-authorly-align='right'] > .authorly-checklist-item:not([data-authorly-align='left'], [data-authorly-align='center'], [data-authorly-align='justify']) > .authorly-checklist-body,
+  .authorly-prose .authorly-checklist-item[data-authorly-align='right'] > .authorly-checklist-body {
+    flex: 0 1 auto;
+    text-align: right;
+  }
+
+  .authorly-prose .authorly-checklist-item:is([data-authorly-align='left'], [data-authorly-align='justify']) {
+    justify-content: flex-start;
+  }
+
+  .authorly-prose .authorly-checklist-item[data-authorly-align='left'] > .authorly-checklist-body {
+    flex: 1;
+    text-align: left;
+  }
+
+  .authorly-prose .authorly-checklist-item[data-authorly-align='justify'] > .authorly-checklist-body {
+    flex: 1;
+    text-align: justify;
+  }
+
+  /* Blockquote — crisp ink rail, whisper paper tint, matching Editor/Renderer edge margins */
   .authorly-prose .authorly-quote,
   .authorly-prose blockquote {
     margin: 1rem 0;
@@ -318,6 +404,16 @@
     background-color: var(--authorly-quote-bg);
     border-radius: 0 var(--authorly-radius-sm) var(--authorly-radius-sm) 0;
     color: var(--authorly-text-secondary);
+  }
+
+  .authorly-prose .authorly-quote > :first-child,
+  .authorly-prose .authorly-quote > .authorly-nested-row:first-child > :not(.authorly-nested-gutter) {
+    margin-top: 0;
+  }
+
+  .authorly-prose .authorly-quote > :last-child,
+  .authorly-prose .authorly-quote > .authorly-nested-row:last-of-type > :not(.authorly-nested-gutter) {
+    margin-bottom: 0;
   }
 
   .authorly-prose .authorly-quote-pull {
@@ -353,13 +449,24 @@
     color: var(--authorly-text-muted);
   }
 
+  .authorly-quote[data-authorly-align='center'] .authorly-quote-cite-row {
+    justify-content: center;
+  }
+
+  .authorly-quote[data-authorly-align='right'] .authorly-quote-cite-row {
+    justify-content: flex-end;
+  }
+
   .authorly-quote-cite-input {
-    width: 100%;
+    width: auto;
+    min-width: 16ch;
+    flex: 0 1 auto;
     background: transparent;
     border: none;
     outline: none;
     font: inherit;
     color: inherit;
+    text-align: inherit;
     padding: 0;
   }
 
