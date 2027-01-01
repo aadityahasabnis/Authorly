@@ -296,7 +296,12 @@ export const CalloutHeaderView: React.FC<{
   const align = typeof block.attrs.align === 'string' ? (block.attrs.align as TextAlign) : undefined;
 
   return (
-    <aside className={`authorly-callout authorly-callout-${calloutType}`} role="note" style={align ? { textAlign: align } : undefined}>
+    <aside
+      className={`authorly-callout authorly-callout-${calloutType}`}
+      role="note"
+      data-authorly-align={align}
+      style={align ? { textAlign: align } : undefined}
+    >
       <button
         ref={iconRef}
         type="button"
@@ -374,6 +379,7 @@ export const AccordionBlockView: React.FC<{
   return (
     <div
       className={isToggleHeading ? 'authorly-toggle-heading' : 'authorly-accordion'}
+      data-authorly-align={align}
       style={align ? { textAlign: align } : undefined}
     >
       <div className={isToggleHeading ? 'authorly-toggle-heading-summary' : 'authorly-accordion-summary'}>

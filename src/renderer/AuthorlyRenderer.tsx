@@ -119,11 +119,14 @@ export const AuthorlyRenderer: React.FC<AuthorlyRendererProps> = ({
 
       case 'toggleHeading': {
         const level = Math.min(6, Math.max(1, Number(block.attrs.level) || 2));
+        const align = typeof block.attrs.align === 'string' ? (block.attrs.align as React.CSSProperties['textAlign']) : undefined;
         return (
           <details
             key={block.id}
             id={headingIdMap.get(block.id)}
+            data-authorly-align={typeof block.attrs.align === 'string' ? block.attrs.align : undefined}
             className={`authorly-toggle-heading authorly-toggle-h${level}`}
+            style={align ? { textAlign: align } : undefined}
             open={Boolean(block.attrs.open)}
           >
             <summary className="authorly-toggle-heading-summary">
@@ -141,8 +144,14 @@ export const AuthorlyRenderer: React.FC<AuthorlyRendererProps> = ({
         const variant = typeof block.attrs.variant === 'string' && block.attrs.variant !== 'default' ? `authorly-quote-${block.attrs.variant}` : '';
         const citation = typeof block.attrs.citation === 'string' && block.attrs.citation.trim() ? block.attrs.citation.trim() : undefined;
         const citationUrl = typeof block.attrs.citationUrl === 'string' ? sanitizeUrl(block.attrs.citationUrl, 'link') : '';
+        const align = typeof block.attrs.align === 'string' ? (block.attrs.align as React.CSSProperties['textAlign']) : undefined;
         return (
-          <blockquote key={block.id} className={`authorly-quote ${variant}`.trim()}>
+          <blockquote
+            key={block.id}
+            className={`authorly-quote ${variant}`.trim()}
+            data-authorly-align={typeof block.attrs.align === 'string' ? block.attrs.align : undefined}
+            style={align ? { textAlign: align } : undefined}
+          >
             {(block.children ?? []).map(renderBlock)}
             {citation && (
               <cite className="authorly-quote-citation">
@@ -163,20 +172,26 @@ export const AuthorlyRenderer: React.FC<AuthorlyRendererProps> = ({
         const listType = block.attrs.listType === 'ordered' ? 'ordered' : block.attrs.listType === 'check' ? 'check' : 'bullet';
         const ListTag = listType === 'ordered' ? 'ol' : 'ul';
         const start = listType === 'ordered' && typeof block.attrs.start === 'number' && block.attrs.start !== 1 ? block.attrs.start : undefined;
+        const listAlign = typeof block.attrs.align === 'string' ? (block.attrs.align as React.CSSProperties['textAlign']) : undefined;
         return (
           <ListTag
             key={block.id}
             start={start}
             className={`authorly-list authorly-list-${listType}`}
+            data-authorly-align={typeof block.attrs.align === 'string' ? block.attrs.align : undefined}
+            style={listAlign ? { textAlign: listAlign } : undefined}
           >
             {(block.children ?? []).map((item) => {
               const checked = Boolean(item.attrs.checked);
+              const itemAlign = typeof item.attrs.align === 'string' ? (item.attrs.align as React.CSSProperties['textAlign']) : undefined;
               if (listType === 'check') {
                 return (
                   <li
                     key={item.id}
                     className={`authorly-checklist-item${checked ? ' authorly-checked' : ''}`}
                     data-authorly-checked={checked ? 'true' : 'false'}
+                    data-authorly-align={typeof item.attrs.align === 'string' ? item.attrs.align : undefined}
+                    style={itemAlign ? { textAlign: itemAlign } : undefined}
                   >
                     <input
                       type="checkbox"
@@ -192,7 +207,12 @@ export const AuthorlyRenderer: React.FC<AuthorlyRendererProps> = ({
                 );
               }
               return (
-                <li key={item.id} className="authorly-list-item">
+                <li
+                  key={item.id}
+                  className="authorly-list-item"
+                  data-authorly-align={typeof item.attrs.align === 'string' ? item.attrs.align : undefined}
+                  style={itemAlign ? { textAlign: itemAlign } : undefined}
+                >
                   {(item.children ?? []).map(renderBlock)}
                 </li>
               );
@@ -220,11 +240,6 @@ export const AuthorlyRenderer: React.FC<AuthorlyRendererProps> = ({
             data-authorly-language={spec.id}
           >
             <div className="authorly-code-header">
-              <span className="authorly-code-dots" aria-hidden="true">
-                <span />
-                <span />
-                <span />
-              </span>
               <span className="authorly-code-label">{filename ?? getCodeLanguageLabel(spec.id)}</span>
               {filename && <span className="authorly-code-lang-pill">{getCodeLanguageLabel(spec.id)}</span>}
               {enableCodeCopy && (
@@ -256,12 +271,15 @@ export const AuthorlyRenderer: React.FC<AuthorlyRendererProps> = ({
           : 'info') as keyof typeof CALLOUT_ICON_SVGS;
         const title = typeof block.attrs.title === 'string' && block.attrs.title.trim() ? block.attrs.title.trim() : undefined;
         const customIcon = typeof block.attrs.icon === 'string' && block.attrs.icon.trim() ? block.attrs.icon.trim() : undefined;
+        const align = typeof block.attrs.align === 'string' ? (block.attrs.align as React.CSSProperties['textAlign']) : undefined;
         return (
           <aside
             key={block.id}
             role="note"
             className={`authorly-callout authorly-callout-${calloutType}`}
             data-authorly-callout-type={calloutType}
+            data-authorly-align={typeof block.attrs.align === 'string' ? block.attrs.align : undefined}
+            style={align ? { textAlign: align } : undefined}
           >
             {customIcon ? (
               <span className="authorly-callout-icon" aria-hidden="true">{customIcon}</span>
@@ -282,9 +300,16 @@ export const AuthorlyRenderer: React.FC<AuthorlyRendererProps> = ({
         );
       }
 
-      case 'accordion':
+      case 'accordion': {
+        const align = typeof block.attrs.align === 'string' ? (block.attrs.align as React.CSSProperties['textAlign']) : undefined;
         return (
-          <details key={block.id} className="authorly-accordion" open={Boolean(block.attrs.open)}>
+          <details
+            key={block.id}
+            className="authorly-accordion"
+            data-authorly-align={typeof block.attrs.align === 'string' ? block.attrs.align : undefined}
+            style={align ? { textAlign: align } : undefined}
+            open={Boolean(block.attrs.open)}
+          >
             <summary className="authorly-accordion-summary">
               <span className="authorly-accordion-title">{String(block.attrs.title ?? 'Accordion')}</span>
               <span dangerouslySetInnerHTML={{ __html: CHEVRON_SVG }} />
@@ -294,6 +319,7 @@ export const AuthorlyRenderer: React.FC<AuthorlyRendererProps> = ({
             </div>
           </details>
         );
+      }
 
       case 'table': {
         const rows = block.children ?? [];
@@ -473,8 +499,9 @@ export const AuthorlyRenderer: React.FC<AuthorlyRendererProps> = ({
           sanitizeUrl(String(block.attrs.imageUrl ?? ''), 'image') ||
           sanitizeUrl(String(block.attrs.imageDataUrl ?? ''), 'image');
         if (!imgUrl) return null;
+        const align = String(block.attrs.align ?? 'center');
         return (
-          <figure key={block.id} className="authorly-figure authorly-excalidraw-figure">
+          <figure key={block.id} className={`authorly-figure authorly-excalidraw-figure authorly-align-${align}`}>
             <img src={imgUrl} alt="Excalidraw diagram" loading="lazy" decoding="async" />
             {typeof block.attrs.caption === 'string' && block.attrs.caption.trim() && (
               <figcaption>{block.attrs.caption}</figcaption>

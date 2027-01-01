@@ -13,6 +13,7 @@ import {
   createColumnsBlock,
   createDefaultBlock,
   executeAuthorlyCommand,
+  getEffectiveBlockAlign,
   type AuthorlyCommandName,
 } from '../core/commands/bus';
 import {
@@ -1042,11 +1043,15 @@ export const AuthorlyEditor = forwardRef<AuthorlyEditorRef, AuthorlyEditorProps>
             }
 
             // Non-empty list item -> split into NEW sibling <li> & focus it at offset 0!
+            const itemAlign = typeof parentLoc.node.attrs.align === 'string' ? parentLoc.node.attrs.align : undefined;
             const newPara: BlockNode = { id: createNodeId('p'), type: 'paragraph', attrs: {}, content: split.after };
             const newItem: BlockNode = {
               id: createNodeId('li'),
               type: 'listItem',
-              attrs: listLoc.node.attrs.listType === 'check' ? { checked: false } : {},
+              attrs: {
+                ...(listLoc.node.attrs.listType === 'check' ? { checked: false } : {}),
+                ...(itemAlign ? { align: itemAlign } : {}),
+              },
               children: [newPara],
             };
             scheduleFocus({ blockId: newPara.id, start: 0, end: 0 });
@@ -1089,10 +1094,14 @@ export const AuthorlyEditor = forwardRef<AuthorlyEditorRef, AuthorlyEditorProps>
         }
 
         // 3. Heading or Paragraph -> ALWAYS split cleanly into new Paragraph and focus offset 0!
+        const nextAlign =
+          loc.node.type === 'paragraph' && typeof loc.node.attrs.align === 'string'
+            ? loc.node.attrs.align
+            : undefined;
         const nextBlock: BlockNode = {
           id: createNodeId('p'),
           type: 'paragraph',
-          attrs: {},
+          attrs: nextAlign ? { align: nextAlign } : {},
           content: split.after,
         };
         scheduleFocus({ blockId: nextBlock.id, start: 0, end: 0 });
@@ -1874,11 +1883,13 @@ export const AuthorlyEditor = forwardRef<AuthorlyEditorRef, AuthorlyEditorProps>
           );
           break;
 
-        case 'quote':
+        case 'quote': {
+          const quoteAlign = typeof block.attrs.align === 'string' ? (block.attrs.align as TextAlign) : undefined;
           inner = (
             <blockquote
               className="authorly-quote"
-              style={{ textAlign: typeof block.attrs.align === 'string' ? (block.attrs.align as TextAlign) : undefined }}
+              data-authorly-align={quoteAlign}
+              style={quoteAlign ? { textAlign: quoteAlign } : undefined}
             >
               {renderChildren()}
               {!readOnly ? (
@@ -1902,48 +1913,69 @@ export const AuthorlyEditor = forwardRef<AuthorlyEditorRef, AuthorlyEditorProps>
             </blockquote>
           );
           break;
+        }
 
         case 'list': {
           const listType = block.attrs.listType === 'ordered' ? 'ordered' : block.attrs.listType === 'check' ? 'check' : 'bullet';
           const ListTag = listType === 'ordered' ? 'ol' : 'ul';
+          const start = listType === 'ordered' && typeof block.attrs.start === 'number' && block.attrs.start !== 1 ? block.attrs.start : undefined;
           const progress = listType === 'check' ? getChecklistProgress(block) : null;
-          const alignStyle = typeof block.attrs.align === 'string' ? { textAlign: block.attrs.align as TextAlign } : undefined;
-          inner = (
-            <div style={alignStyle}>
-              {progress && progress.total > 0 && (
-                <div className="authorly-checklist-progress">
-                  {progress.completed}/{progress.total} completed
-                </div>
-              )}
-              <ListTag className={`authorly-list authorly-list-${listType}`}>
-                {(block.children ?? []).map((item) => {
-                  const checked = Boolean(item.attrs.checked);
-                  if (listType === 'check') {
-                    return (
-                      <li key={item.id} className={`authorly-checklist-item${checked ? ' authorly-checked' : ''}`}>
-                        <input
-                          type="checkbox"
-                          checked={checked}
-                          disabled={readOnly}
-                          aria-label="Toggle task item"
-                          onChange={() => {
-                            executeAuthorlyCommand(store, 'toggleChecklistItem', { listId: block.id, itemId: item.id });
-                          }}
-                        />
-                        <div className="authorly-checklist-body">
-                          {(item.children ?? []).map((c) => renderNode(c, false))}
-                        </div>
-                      </li>
-                    );
-                  }
+          const listAlign = typeof block.attrs.align === 'string' ? (block.attrs.align as TextAlign) : undefined;
+          const listEl = (
+            <ListTag
+              start={start}
+              className={`authorly-list authorly-list-${listType}`}
+              data-authorly-align={listAlign}
+              style={listAlign ? { textAlign: listAlign } : undefined}
+            >
+              {(block.children ?? []).map((item) => {
+                const checked = Boolean(item.attrs.checked);
+                const itemAlign = typeof item.attrs.align === 'string' ? (item.attrs.align as TextAlign) : undefined;
+                if (listType === 'check') {
                   return (
-                    <li key={item.id} className="authorly-list-item">
-                      {(item.children ?? []).map((c) => renderNode(c, false))}
+                    <li
+                      key={item.id}
+                      className={`authorly-checklist-item${checked ? ' authorly-checked' : ''}`}
+                      data-authorly-align={itemAlign}
+                      style={itemAlign ? { textAlign: itemAlign } : undefined}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        disabled={readOnly}
+                        aria-label="Toggle task item"
+                        onChange={() => {
+                          executeAuthorlyCommand(store, 'toggleChecklistItem', { listId: block.id, itemId: item.id });
+                        }}
+                      />
+                      <div className="authorly-checklist-body">
+                        {(item.children ?? []).map((c) => renderNode(c, false))}
+                      </div>
                     </li>
                   );
-                })}
-              </ListTag>
-            </div>
+                }
+                return (
+                  <li
+                    key={item.id}
+                    className="authorly-list-item"
+                    data-authorly-align={itemAlign}
+                    style={itemAlign ? { textAlign: itemAlign } : undefined}
+                  >
+                    {(item.children ?? []).map((c) => renderNode(c, false))}
+                  </li>
+                );
+              })}
+            </ListTag>
+          );
+          inner = progress && progress.total > 0 ? (
+            <>
+              <div className="authorly-checklist-progress" data-authorly-align={listAlign}>
+                {progress.completed}/{progress.total} completed
+              </div>
+              {listEl}
+            </>
+          ) : (
+            listEl
           );
           break;
         }
@@ -1993,10 +2025,21 @@ export const AuthorlyEditor = forwardRef<AuthorlyEditorRef, AuthorlyEditorProps>
             <tr key={row.id}>
               {(row.children ?? []).map((cell, cIdx) => {
                 const CellTag = isHeader || cell.attrs.header ? 'th' : 'td';
+                const cellAlign = typeof cell.attrs.align === 'string' ? (cell.attrs.align as TextAlign) : undefined;
+                const cellBg = typeof cell.attrs.bgColor === 'string' ? cell.attrs.bgColor : undefined;
+                const cellValign = typeof cell.attrs.valign === 'string' ? (cell.attrs.valign as React.CSSProperties['verticalAlign']) : undefined;
                 return (
                   <CellTag
                     key={cell.id}
-                    scope={CellTag === 'th' ? 'col' : undefined}
+                    colSpan={typeof cell.attrs.colSpan === 'number' && cell.attrs.colSpan > 1 ? cell.attrs.colSpan : undefined}
+                    rowSpan={typeof cell.attrs.rowSpan === 'number' && cell.attrs.rowSpan > 1 ? cell.attrs.rowSpan : undefined}
+                    scope={CellTag === 'th' ? (isHeader ? 'col' : 'row') : undefined}
+                    data-authorly-align={cellAlign}
+                    style={{
+                      textAlign: cellAlign,
+                      backgroundColor: cellBg,
+                      verticalAlign: cellValign,
+                    }}
                     onFocusCapture={() => {
                       activeTableCellRef.current = { tableId: block.id, row: rIdx, col: cIdx };
                     }}
@@ -2327,9 +2370,11 @@ export const AuthorlyEditor = forwardRef<AuthorlyEditorRef, AuthorlyEditorProps>
         canUndo={canUndo}
         canRedo={canRedo}
         activeAlign={
-          activeBlockId
-            ? ((findBlockLocation(doc.blocks, activeBlockId)?.node.attrs.align as TextAlign | undefined) ?? 'left')
-            : 'left'
+          selectedBlockIds.size > 0
+            ? getEffectiveBlockAlign(doc.blocks, Array.from(selectedBlockIds)[0])
+            : activeBlockId
+              ? getEffectiveBlockAlign(doc.blocks, activeBlockId)
+              : 'left'
         }
         onUndo={() => store.undo()}
         onRedo={() => store.redo()}
@@ -2340,6 +2385,22 @@ export const AuthorlyEditor = forwardRef<AuthorlyEditorRef, AuthorlyEditorProps>
           if (targetId) transformAndFocus(targetId, 'heading', { level });
         }}
         onSetAlign={(align) => {
+          if (selectedBlockIds.size > 0) {
+            const ops: Operation[] = [];
+            for (const id of selectedBlockIds) {
+              const loc = findBlockLocation(store.getDocument().blocks, id);
+              if (!loc) continue;
+              if (['code', 'divider', 'math', 'mermaid', 'columns', 'column', 'table', 'tableRow', 'linkPreview'].includes(loc.node.type)) {
+                continue;
+              }
+              if (['image', 'video', 'excalidraw'].includes(loc.node.type) && align === 'justify') {
+                continue;
+              }
+              ops.push({ type: 'updateBlockAttrs', blockId: id, attrs: { align } });
+            }
+            if (ops.length > 0) store.dispatch({ ops });
+            return;
+          }
           const targetId = savedSelectionRef.current?.blockId ?? activeBlockIdRef.current ?? doc.blocks[0]?.id;
           if (targetId) executeAuthorlyCommand(store, 'setAlignment', { blockId: targetId, align });
         }}

@@ -303,11 +303,10 @@ export const ImageBlockView: React.FC<MediaBlockCommonProps> = ({
         <input
           type="text"
           name={`image-caption-${block.id}`}
-          className="authorly-input"
+          className="authorly-input authorly-caption-input"
           placeholder="Add a caption..."
           value={caption}
           aria-label="Image caption"
-          style={{ textAlign: 'center', border: 'none', background: 'transparent' }}
           onChange={(e) => onUpdateAttrs({ caption: e.target.value })}
         />
       ) : (
@@ -339,6 +338,7 @@ export const VideoBlockView: React.FC<MediaBlockCommonProps> = ({
   const rawSrc = String(block.attrs.src ?? '');
   const resolved = resolveVideoEmbed(rawSrc);
   const ratio = (String(block.attrs.aspectRatio ?? '16:9') as VideoAspectRatio);
+  const align = String(block.attrs.align ?? 'center');
   const caption = String(block.attrs.caption ?? '');
   const [urlInput, setUrlInput] = useState(rawSrc);
   const [editing, setEditing] = useState(!resolved);
@@ -387,9 +387,22 @@ export const VideoBlockView: React.FC<MediaBlockCommonProps> = ({
   }
 
   return (
-    <figure className="authorly-figure authorly-video-figure">
+    <figure className={`authorly-figure authorly-video-figure authorly-align-${align}`}>
       {!readOnly && (
         <div className="authorly-media-controls" role="toolbar" aria-label="Video controls">
+          <button type="button" className="authorly-btn authorly-btn-sm" aria-pressed={align === 'left'} aria-label="Align video left" onClick={() => onUpdateAttrs({ align: 'left' })}>
+            <AlignLeft size={14} aria-hidden="true" />
+          </button>
+          <button type="button" className="authorly-btn authorly-btn-sm" aria-pressed={align === 'center'} aria-label="Align video center" onClick={() => onUpdateAttrs({ align: 'center' })}>
+            <AlignCenter size={14} aria-hidden="true" />
+          </button>
+          <button type="button" className="authorly-btn authorly-btn-sm" aria-pressed={align === 'right'} aria-label="Align video right" onClick={() => onUpdateAttrs({ align: 'right' })}>
+            <AlignRight size={14} aria-hidden="true" />
+          </button>
+          <button type="button" className="authorly-btn authorly-btn-sm" aria-pressed={align === 'full'} aria-label="Full width video" onClick={() => onUpdateAttrs({ align: 'full' })}>
+            <Maximize2 size={14} aria-hidden="true" />
+          </button>
+          <span className="authorly-toolbar-divider" />
           {(['16:9', '4:3', '1:1', '9:16'] as VideoAspectRatio[]).map((r) => (
             <button
               key={r}
@@ -431,11 +444,10 @@ export const VideoBlockView: React.FC<MediaBlockCommonProps> = ({
         <input
           type="text"
           name={`video-caption-${block.id}`}
-          className="authorly-input"
+          className="authorly-input authorly-caption-input"
           placeholder="Add a caption..."
           value={caption}
           aria-label="Video caption"
-          style={{ textAlign: 'center', border: 'none', background: 'transparent' }}
           onChange={(e) => onUpdateAttrs({ caption: e.target.value })}
         />
       ) : (
@@ -596,13 +608,27 @@ export const ExcalidrawBlockView: React.FC<MediaBlockCommonProps> = ({
     sanitizeUrl(String(block.attrs.imageUrl ?? ''), 'image') ||
     sanitizeUrl(String(block.attrs.imageDataUrl ?? ''), 'image');
   const isDark = theme === 'dark' || theme === 'high-contrast';
+  const align = String(block.attrs.align ?? 'center');
 
   return (
-    <figure className="authorly-figure authorly-excalidraw-figure">
+    <figure className={`authorly-figure authorly-excalidraw-figure authorly-align-${align}`}>
       {imgSrc ? (
         <>
           {!readOnly && (
-            <div className="authorly-media-controls">
+            <div className="authorly-media-controls" role="toolbar" aria-label="Drawing controls">
+              <button type="button" className="authorly-btn authorly-btn-sm" aria-pressed={align === 'left'} aria-label="Align drawing left" onClick={() => onUpdateAttrs({ align: 'left' })}>
+                <AlignLeft size={14} aria-hidden="true" />
+              </button>
+              <button type="button" className="authorly-btn authorly-btn-sm" aria-pressed={align === 'center'} aria-label="Align drawing center" onClick={() => onUpdateAttrs({ align: 'center' })}>
+                <AlignCenter size={14} aria-hidden="true" />
+              </button>
+              <button type="button" className="authorly-btn authorly-btn-sm" aria-pressed={align === 'right'} aria-label="Align drawing right" onClick={() => onUpdateAttrs({ align: 'right' })}>
+                <AlignRight size={14} aria-hidden="true" />
+              </button>
+              <button type="button" className="authorly-btn authorly-btn-sm" aria-pressed={align === 'full'} aria-label="Full width drawing" onClick={() => onUpdateAttrs({ align: 'full' })}>
+                <Maximize2 size={14} aria-hidden="true" />
+              </button>
+              <span className="authorly-toolbar-divider" />
               <button type="button" className="authorly-btn authorly-btn-sm authorly-btn-primary" onClick={() => setModalOpen(true)}>
                 <PenTool size={13} aria-hidden="true" />
                 Edit Drawing

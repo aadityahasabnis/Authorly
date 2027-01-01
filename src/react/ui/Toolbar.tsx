@@ -335,6 +335,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
                 aria-pressed={activeAlign === val}
                 aria-label={label}
                 title={label}
+                onMouseDown={(e) => e.preventDefault()}
                 onClick={() => onSetAlign(val)}
               >
                 <Icon size={15} aria-hidden="true" />
